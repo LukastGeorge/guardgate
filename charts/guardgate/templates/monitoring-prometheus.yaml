@@ -1,0 +1,104 @@
+{{- if .Values.monitoring.enabled }}
+{{- $p := .Values.monitoring.prometheus }}
+# Không có Role/RoleBinding: Prometheus chỉ scrape target tĩnh theo DNS (D22), không cần đọc Kubernetes API
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "guardgate.labels" . | nindent 4 }}
+    {{- include "guardgate.selectorLabels" (dict "name" "prometheus" "root" .) | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "guardgate.labels" . | nindent 4 }}
+    {{- include "guardgate.selectorLabels" (dict "name" "prometheus" "root" .) | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "guardgate.selectorLabels" (dict "name" "prometheus" "root" .) | nindent 4 }}
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "guardgate.labels" . | nindent 4 }}
+    {{- include "guardgate.selectorLabels" (dict "name" "prometheus" "root" .) | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "guardgate.selectorLabels" (dict "name" "prometheus" "root" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "guardgate.labels" . | nindent 8 }}
+        {{- include "guardgate.selectorLabels" (dict "name" "prometheus" "root" .) | nindent 8 }}
+      annotations:
+        # Đổi config/rule -> pod được tạo lại (Prometheus không tự nạp lại vì không bật --web.enable-lifecycle)
+        checksum/config: {{ include (print $.Template.BasePath "/monitoring-configmaps.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: prometheus
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ $p.runAsUser }}
+        runAsGroup: {{ $p.runAsUser }}
+        fsGroup: {{ $p.runAsUser }}
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: prometheus
+          image: {{ $p.image }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          args:
+            - --config.file=/etc/prometheus/config/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time={{ $p.retention }}
+          ports:
+            - name: http
+              containerPort: 9090
+              protocol: TCP
+          resources:
+            {{- toYaml $p.resources | nindent 12 }}
+          startupProbe:
+            httpGet: {path: /-/ready, port: http}
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet: {path: /-/ready, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /-/healthy, port: http}
+            periodSeconds: 20
+          volumeMounts:
+            - {name: config, mountPath: /etc/prometheus/config, readOnly: true}
+            # prometheus.yml nạp rule từ /etc/prometheus/rules/*.rules.yml (cùng đường dẫn với compose)
+            - {name: rules, mountPath: /etc/prometheus/rules, readOnly: true}
+            - {name: data, mountPath: /prometheus}
+      volumes:
+        - name: config
+          configMap: {name: prometheus-config}
+        - name: rules
+          configMap: {name: prometheus-rules}
+        - name: data
+          emptyDir: {sizeLimit: {{ $p.storageSizeLimit }}}
+{{- end }}

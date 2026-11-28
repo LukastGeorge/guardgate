@@ -62,4 +62,10 @@ check "deploy pins every app by the verified digest" 'grep -q "GG_IMAGE_DIGESTS"
 check "staging runs the runtime network policy test" 'grep -q "scripts/tests/k8s-netpol.test.sh" <<<"$staging"'
 check "staging tears the cluster down" 'grep -q "scripts/k8s/down.sh" <<<"$staging"'
 
+# ---- GĐ6: giám sát ----
+check "helm job validates prometheus config, rules and dashboard" 'grep -q "scripts/tests/monitoring-config.test.sh" <<<"$helm_job"'
+check "staging deploys with monitoring enabled" 'grep -q "GG_MONITORING=1" <<<"$staging"'
+check "staging checks the running monitoring stack" 'grep -q "scripts/tests/monitoring-runtime.test.sh" <<<"$staging"'
+check "monitoring is reached via port-forward, never via ingress" 'grep -q "port-forward svc/prometheus" <<<"$staging" && grep -q "port-forward svc/grafana" <<<"$staging"'
+
 [[ $failures -eq 0 ]] && echo "workflow policy tests passed" || { echo "$failures policy violation(s)"; exit 1; }

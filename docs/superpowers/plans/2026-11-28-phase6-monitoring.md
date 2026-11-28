@@ -152,7 +152,7 @@
 
 **Files:**
 - Create: `charts/guardgate/templates/monitoring-prometheus.yaml`, `monitoring-grafana.yaml`, `monitoring-configmaps.yaml` (`.Files.Glob "files/monitoring/**"`)
-- Create: `charts/guardgate/files/monitoring/` (bản sao của `monitoring/`; target K8s ở `files/monitoring/prometheus/targets/k8s.yml`)
+- Create: `charts/guardgate/files/monitoring/` (bản sao y hệt `monitoring/`), `charts/guardgate/ci/monitoring-values.yaml`
 - Modify: `templates/networkpolicy.yaml` (cạnh prometheus → 9080/9081/9082, grafana → prometheus:9090; khi `monitoring.enabled`), `values.yaml` (`monitoring.enabled: false`, image, resources), `scripts/k8s/create-secrets.sh` (Secret `guardgate-grafana`: `GRAFANA_ADMIN_PASSWORD`), `scripts/k8s/up.sh` (`GG_MONITORING=1` → `--set monitoring.enabled=true`)
 - Modify: `scripts/tests/helm-policy.test.sh`:
   - render thêm một lần với `monitoring.enabled=true`; prometheus/grafana qua toàn bộ luật securityContext
@@ -166,9 +166,9 @@
   - thêm bước smoke: `$BASE_URL/actuator/prometheus` → 404
 - Modify: `scripts/tests/workflow-policy.test.sh`
 
-- [ ] **Step 1: Mở rộng `helm-policy.test.sh`, `workflow-policy.test.sh`** → FAIL.
-- [ ] **Step 2: Viết template + script + workflow** → helm-policy, workflow-policy, actionlint, trivy config xanh.
-- [ ] **Step 3: `GG_MONITORING=1 bash scripts/k8s/up.sh`** từ cluster mới:
+- [x] **Step 1: Mở rộng `helm-policy.test.sh`, `workflow-policy.test.sh`** → FAIL.
+- [x] **Step 2: Viết template + script + workflow** → helm-policy, workflow-policy, actionlint, trivy config xanh.
+- [x] **Step 3: `GG_MONITORING=1 bash scripts/k8s/up.sh`** từ cluster mới:
   - 0 restart, 0 vi phạm PSA
   - smoke test qua Ingress pass, `k8s-netpol.test.sh` pass
   - `monitoring-runtime.test.sh` qua port-forward pass

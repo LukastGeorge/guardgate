@@ -4,6 +4,9 @@
 # Dùng: bash scripts/k8s/up.sh [env-file]          (mặc định .env)
 # Sau đó: bash scripts/smoke-test.sh http://guardgate.localhost:8088
 #
+# Bật Prometheus + Grafana (GĐ6): GG_MONITORING=1 (cần GRAFANA_ADMIN_PASSWORD trong env-file)
+#   kubectl -n guardgate port-forward svc/grafana 3000:3000   |   svc/prometheus 9090:9090
+#
 # Chế độ registry (CI staging): KHÔNG build — deploy đúng image đã ký, ghim theo digest:
 #   GG_IMAGE_REGISTRY=ghcr.io/<owner>  GG_IMAGE_TAG=<sha>
 #   GG_IMAGE_DIGESTS="auth-service=sha256:...,gateway=sha256:...,demo-service=sha256:..."   (bắt buộc đủ 3)
@@ -27,6 +30,9 @@ if [[ -x .tools/k3d.exe ]]; then K3D=.tools/k3d.exe; elif [[ -x .tools/k3d ]]; t
 command -v "$K3D" >/dev/null || { echo "FAIL: k3d not found (.tools/k3d[.exe] or PATH)"; exit 1; }
 for tool in docker kubectl helm; do command -v "$tool" >/dev/null || { echo "FAIL: missing tool '$tool'"; exit 1; }; done
 [[ -f "$ENV_FILE" ]] || { echo "FAIL: $ENV_FILE not found (cp .env.example .env)"; exit 1; }
+if [[ "${GG_MONITORING:-0}" == 1 ]] && ! grep -q '^GRAFANA_ADMIN_PASSWORD=.' "$ENV_FILE"; then
+  echo "FAIL: GG_MONITORING=1 needs GRAFANA_ADMIN_PASSWORD in $ENV_FILE"; exit 1
+fi
 
 mkdir -p .tools
 # pwd -W: đường dẫn dạng Windows cho kubectl.exe/helm.exe khi chạy trong Git Bash (Linux/macOS: pwd thường)
@@ -48,6 +54,7 @@ chmod 600 "$KUBECONFIG" 2>/dev/null || true
 kubectl wait --for=condition=Ready node --all --timeout=120s >/dev/null
 
 helm_image_args=()
+[[ "${GG_MONITORING:-0}" == 1 ]] && helm_image_args+=(--set monitoring.enabled=true)
 if [[ -n "${GG_IMAGE_REGISTRY:-}" ]]; then
   # 2a. Registry: mọi app phải có digest hợp lệ — thiếu một cái là dừng (không âm thầm deploy theo tag)
   TAG=${GG_IMAGE_TAG:?GG_IMAGE_TAG is required with GG_IMAGE_REGISTRY}

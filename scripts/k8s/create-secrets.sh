@@ -4,6 +4,7 @@
 #   guardgate-gateway  : REDIS_PASSWORD
 #   guardgate-postgres : POSTGRES_ADMIN_PASSWORD, AUTH_DB_PASSWORD
 #   guardgate-redis    : REDIS_PASSWORD
+#   guardgate-grafana  : GRAFANA_ADMIN_PASSWORD   (chỉ khi có giá trị; giám sát là tuỳ chọn, GĐ6)
 # Dùng: bash scripts/k8s/create-secrets.sh [env-file] [namespace]
 #
 # An toàn: KHÔNG in giá trị nào; KHÔNG đặt giá trị vào tham số dòng lệnh (ps/history thấy được) —
@@ -53,3 +54,8 @@ make_secret guardgate-auth     JWT_PRIVATE_KEY AUTH_DB_PASSWORD REDIS_PASSWORD '
 make_secret guardgate-gateway  REDIS_PASSWORD
 make_secret guardgate-postgres POSTGRES_ADMIN_PASSWORD AUTH_DB_PASSWORD
 make_secret guardgate-redis    REDIS_PASSWORD
+# Không tạo Secret rỗng: Grafana với mật khẩu rỗng rơi về admin/admin. Thiếu Secret thì pod Grafana đứng ở
+# CreateContainerConfigError (an toàn) và up.sh với GG_MONITORING=1 dừng sớm với thông báo rõ ràng.
+if [[ -n "${env[GRAFANA_ADMIN_PASSWORD]:-}" ]]; then
+  make_secret guardgate-grafana GRAFANA_ADMIN_PASSWORD
+fi

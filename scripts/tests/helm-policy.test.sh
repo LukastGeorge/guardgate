@@ -13,6 +13,11 @@ K8S_VERSION=1.35.0
 
 [[ -f "$CHART/Chart.yaml" ]] || { echo "FAIL: chart not found at $CHART"; exit 1; }
 extra=(); for f in "$@"; do extra+=(-f "$f"); done
+# Giám sát có được bật bởi values file nào không? (khi bật: bắt buộc có prometheus + grafana)
+monitoring=false
+for f in "$@"; do
+  [[ "$(docker run --rm -i "$YQ_IMAGE" '.monitoring.enabled // false' <"$f")" == true ]] && monitoring=true
+done
 
 helm lint "$CHART" "${extra[@]}" --quiet >/dev/null || { echo "FAIL: helm lint"; helm lint "$CHART" "${extra[@]}"; exit 1; }
 rendered=$(helm template gg "$CHART" --namespace guardgate "${extra[@]}") || { echo "FAIL: helm template"; exit 1; }
@@ -25,10 +30,12 @@ printf '%s\n' "$rendered" | docker run --rm -i "$KUBECONFORM_IMAGE" -strict -sum
 docs=$(printf '%s\n' "$rendered" | docker run --rm -i "$YQ_IMAGE" -o=json -I=0 'select(. != null)' | jq -s '.') \
   || { echo "FAIL: could not convert rendered manifests to JSON"; exit 1; }
 
-violations=$(jq -r \
+violations=$(jq -r --argjson monitoring "$monitoring" \
   --argjson allowed '{"auth-service":["guardgate-auth"],"gateway":["guardgate-gateway"],"demo-service":[],
-                      "postgres":["guardgate-postgres"],"redis":["guardgate-redis"]}' \
-  --argjson uids '{"auth-service":10001,"gateway":10001,"demo-service":10001,"postgres":70,"redis":999}' '
+                      "postgres":["guardgate-postgres"],"redis":["guardgate-redis"],
+                      "prometheus":[],"grafana":["guardgate-grafana"]}' \
+  --argjson uids '{"auth-service":10001,"gateway":10001,"demo-service":10001,"postgres":70,"redis":999,
+                   "prometheus":65534,"grafana":472}' '
   def pods: .[] | select(.kind == "Deployment" or .kind == "StatefulSet")
             | {name: .metadata.name, spec: .spec.template.spec};
   def containers($p): ($p.spec.containers // []) + ($p.spec.initContainers // []);
@@ -42,6 +49,15 @@ violations=$(jq -r \
       | map("missing Deployment \(.)") ),
   ( ["postgres","redis"] - [ .[] | select(.kind == "StatefulSet") | .metadata.name ]
       | map("missing StatefulSet \(.)") ),
+  ( if $monitoring then ["prometheus","grafana"] - [ .[] | select(.kind == "Deployment") | .metadata.name ]
+      | map("monitoring enabled but Deployment \(.) is missing") else [] end ),
+  ( if ($monitoring | not) and any(.[]; .kind == "Deployment" and (.metadata.name | IN("prometheus","grafana")))
+      then ["monitoring is disabled by default but prometheus/grafana were rendered"] else [] end ),
+  # D22: Prometheus scrape theo DNS tĩnh -> chart không bao giờ cần quyền đọc Kubernetes API
+  ( [ .[] | select(.kind | IN("Role","ClusterRole","RoleBinding","ClusterRoleBinding"))
+      | "RBAC object \(.kind)/\(.metadata.name) is forbidden (no workload needs API access)" ] ),
+  ( [ pods | select(.name | IN("prometheus","grafana")) | .spec.serviceAccountName // "default"
+      | select(. == "default") | "monitoring pods must use their own ServiceAccount" ] ),
   ( [ pods as $p
       | (if $p.spec.automountServiceAccountToken != false then "\($p.name): automountServiceAccountToken must be false" else empty end),
         (if $p.spec.enableServiceLinks != false
@@ -99,7 +115,7 @@ net_violations=$(jq -r '
         ((.spec.egress // [])[]  | select(.to   | empty_peer) | "networkpolicy \($n): egress rule allows any destination"),
         ((.spec.ingress // [])[], (.spec.egress // [])[] | select((.ports // []) == [])
           | "networkpolicy \($n): rule without ports opens every port") ),
-    ( ["auth-service","gateway","demo-service","postgres","redis"]
+    ( [ .[] | select(.kind == "Deployment" or .kind == "StatefulSet") | .metadata.name ]
         - [ $np[] | .spec.podSelector.matchLabels["app.kubernetes.io/name"] // empty ]
       | .[] | "workload \(.) has no dedicated NetworkPolicy" ),
     ( [ .[] | select(.kind == "Ingress") ] as $ing
@@ -118,6 +134,14 @@ for mode in enforce audit warn; do
 done
 violations=${violations#$'\n'}
 
+# Cấu hình giám sát trong chart phải giống hệt monitoring/ mà compose dùng (một nguồn sự thật)
+if ! diff -r monitoring "$CHART/files/monitoring" >/dev/null 2>&1; then
+  violations+=$'
+'"chart files/monitoring differs from monitoring/ (copy it again: cp -r monitoring/. $CHART/files/monitoring/)"
+  violations=${violations#$'
+'}
+fi
+
 # Script init Postgres trong chart phải giống hệt bản docker-compose dùng (một nguồn sự thật)
 if ! cmp -s infra/postgres/init/01-create-auth-db.sh "$CHART/files/01-create-auth-db.sh"; then
   violations+=$'\n'"chart files/01-create-auth-db.sh differs from infra/postgres/init/01-create-auth-db.sh"
@@ -129,4 +153,10 @@ if [[ -n "$violations" ]]; then
   echo "$(wc -l <<<"$violations" | tr -d ' ') helm policy violation(s)"
   exit 1
 fi
-echo "helm policy tests passed ($(jq '[.[] | select(.kind == "Deployment" or .kind == "StatefulSet")] | length' <<<"$docs") workloads, $(jq length <<<"$docs") objects)"
+label=default; [[ "$monitoring" == true ]] && label=monitoring
+echo "helm policy tests passed [$label] ($(jq '[.[] | select(.kind == "Deployment" or .kind == "StatefulSet")] | length' <<<"$docs") workloads, $(jq length <<<"$docs") objects)"
+
+# Không có tham số: kiểm tra luôn cấu hình bật giám sát (Helm convention ci/*-values.yaml)
+if [[ $# -eq 0 ]]; then
+  bash "$0" "$CHART/ci/monitoring-values.yaml" || exit 1
+fi

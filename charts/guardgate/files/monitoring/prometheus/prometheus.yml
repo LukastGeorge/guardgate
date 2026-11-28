@@ -1,0 +1,17 @@
+# Prometheus của GuardGate. Dùng CHUNG cho docker-compose (profile monitoring) và Helm chart (monitoring.enabled):
+# tên service + cổng quản trị giống hệt nhau ở hai môi trường, nên target tĩnh theo DNS là đủ (D22) và Prometheus
+# không cần quyền đọc Kubernetes API (không ServiceAccount token, không RBAC).
+global:
+  scrape_interval: 15s
+  scrape_timeout: 5s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/rules/*.rules.yml
+
+scrape_configs:
+  - job_name: guardgate
+    # Cổng quản trị (D19): không đi qua gateway/Ingress, chỉ Prometheus tới được
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["auth-service:9081", "gateway:9080", "demo-service:9082"]
