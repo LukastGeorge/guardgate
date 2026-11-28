@@ -1,0 +1,103 @@
+# promtool test rules guardgate.rules.test.yml — mỗi alert: một case BẮN và một case KHÔNG bắn.
+# Chuỗi giá trị bắt đầu từ 0: counter được đăng ký sẵn ở 0 (D24) nên sự kiện đầu tiên phải được phát hiện.
+rule_files:
+  - guardgate.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # ---- Refresh token reuse: 0 -> 1 lần đầu tiên là phải báo ----
+  - interval: 1m
+    input_series:
+      - series: 'guardgate_auth_refresh_reuse_total{application="auth-service"}'
+        values: '0 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: GuardGateRefreshTokenReuse
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: Refresh token reuse detected
+              description: A rotated refresh token was presented again; the whole token family was revoked. Investigate the user in the AUDIT log.
+
+  - interval: 1m
+    input_series:
+      - series: 'guardgate_auth_refresh_reuse_total{application="auth-service"}'
+        values: '0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GuardGateRefreshTokenReuse
+        exp_alerts: []
+
+  # ---- Login failures: 30/phút bắn, 10/phút không (mẫu mỗi 15s như scrape thật) ----
+  - interval: 15s
+    input_series:
+      - series: 'guardgate_auth_login_failures_total{application="auth-service",reason="bad_credentials"}'
+        values: '0+7.5x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GuardGateLoginFailureSpike
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: More than 20 failed logins per minute
+              description: Possible brute force or credential stuffing. Check the AUDIT log for source IPs and accounts.
+
+  - interval: 15s
+    input_series:
+      - series: 'guardgate_auth_login_failures_total{application="auth-service",reason="bad_credentials"}'
+        values: '0+2.5x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GuardGateLoginFailureSpike
+        exp_alerts: []
+
+  # ---- 5xx: 10% bắn (sau 5 phút), 1% không ----
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{application="gateway",status="200"}'
+        values: '0+90x15'
+      - series: 'http_server_requests_seconds_count{application="gateway",status="503"}'
+        values: '0+10x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: GuardGateHigh5xxRatio
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              application: gateway
+            exp_annotations:
+              summary: More than 5% of responses are 5xx
+              description: Server errors above 5% for 5 minutes.
+
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{application="gateway",status="200"}'
+        values: '0+99x15'
+      - series: 'http_server_requests_seconds_count{application="gateway",status="500"}'
+        values: '0+1x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: GuardGateHigh5xxRatio
+        exp_alerts: []
+
+  # ---- Target down ----
+  - interval: 1m
+    input_series:
+      - series: 'up{job="guardgate",instance="auth-service:9081"}'
+        values: '0 0 0 0'
+      - series: 'up{job="guardgate",instance="gateway:9080"}'
+        values: '1 1 1 1'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: GuardGateTargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: guardgate
+              instance: auth-service:9081
+            exp_annotations:
+              summary: A GuardGate service is not being scraped
+              description: Prometheus cannot reach the management port of a service.

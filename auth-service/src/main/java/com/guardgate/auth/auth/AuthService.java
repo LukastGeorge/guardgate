@@ -2,6 +2,8 @@ package com.guardgate.auth.auth;
 
 import com.guardgate.auth.audit.AuditEventType;
 import com.guardgate.auth.audit.AuditService;
+import com.guardgate.auth.audit.AuthMetrics;
+import com.guardgate.auth.audit.LoginFailureReason;
 import com.guardgate.auth.auth.dto.LoginRequest;
 import com.guardgate.auth.auth.dto.RegisterRequest;
 import com.guardgate.auth.auth.dto.TokenResponse;
@@ -31,13 +33,14 @@ public class AuthService {
     private final RefreshTokenService refreshTokenService;
     private final AccessTokenDenylist denylist;
     private final AuditService audit;
+    private final AuthMetrics metrics;
     private final Clock clock;
     /** Hash giả để so sánh khi email không tồn tại => thời gian phản hồi giống hệt (chống timing attack). */
     private final String dummyPasswordHash;
 
     public AuthService(UserRepository users, PasswordEncoder passwordEncoder, LoginAttemptService loginAttempts,
                        TokenService tokenService, RefreshTokenService refreshTokenService,
-                       AccessTokenDenylist denylist, AuditService audit, Clock clock) {
+                       AccessTokenDenylist denylist, AuditService audit, AuthMetrics metrics, Clock clock) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.loginAttempts = loginAttempts;
@@ -45,6 +48,7 @@ public class AuthService {
         this.refreshTokenService = refreshTokenService;
         this.denylist = denylist;
         this.audit = audit;
+        this.metrics = metrics;
         this.clock = clock;
         this.dummyPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
@@ -70,6 +74,7 @@ public class AuthService {
         if (user == null) {
             passwordEncoder.matches(request.password(), dummyPasswordHash);
             audit.record(AuditEventType.LOGIN_FAILURE, null, email, client, false, "unknown account");
+            metrics.loginFailure(LoginFailureReason.UNKNOWN_ACCOUNT);
             throw new InvalidCredentialsException();
         }
 
@@ -80,15 +85,18 @@ public class AuthService {
         if (user.isLockedAt(now)) {
             // Đang bị khoá: từ chối kể cả khi mật khẩu đúng, và không tăng bộ đếm
             audit.record(AuditEventType.LOGIN_FAILURE, user.getId(), email, client, false, "account locked");
+            metrics.loginFailure(LoginFailureReason.LOCKED);
             throw new InvalidCredentialsException();
         }
         if (!user.isEnabled() || !passwordMatches) {
             boolean lockedNow = loginAttempts.recordFailure(user.getId());
             audit.record(AuditEventType.LOGIN_FAILURE, user.getId(), email, client, false,
                     user.isEnabled() ? "bad credentials" : "account disabled");
+            metrics.loginFailure(user.isEnabled() ? LoginFailureReason.BAD_CREDENTIALS : LoginFailureReason.DISABLED);
             if (lockedNow) {
                 audit.record(AuditEventType.ACCOUNT_LOCKED, user.getId(), email, client, false,
                         "too many failed attempts");
+                metrics.accountLocked();
             }
             throw new InvalidCredentialsException();
         }

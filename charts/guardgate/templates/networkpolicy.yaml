@@ -11,6 +11,17 @@
       (list "demo-service" "auth-service" 8081)
       (list "auth-service" "postgres"     5432)
       (list "auth-service" "redis"        6379) }}
+{{- $components := list "gateway" "auth-service" "demo-service" "postgres" "redis" }}
+{{- if .Values.monitoring.enabled }}
+{{- /* Chỉ Prometheus được tới cổng quản trị (D19); Grafana chỉ nói chuyện với Prometheus */}}
+{{- range $name, $app := .Values.apps }}
+{{- if $app.enabled }}
+{{- $edges = append $edges (list "prometheus" $name $app.managementPort) }}
+{{- end }}
+{{- end }}
+{{- $edges = append $edges (list "grafana" "prometheus" 9090) }}
+{{- $components = concat $components (list "prometheus" "grafana") }}
+{{- end }}
 # Chặn TẤT CẢ ingress + egress của mọi pod trong namespace; các policy bên dưới chỉ mở đúng cạnh cần thiết
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -45,7 +56,7 @@ spec:
       ports:
         - {protocol: UDP, port: 53}
         - {protocol: TCP, port: 53}
-{{- range $c := list "gateway" "auth-service" "demo-service" "postgres" "redis" }}
+{{- range $c := $components }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -59,6 +70,12 @@ spec:
     matchLabels:
       {{- include "guardgate.selectorLabels" (dict "name" $c "root" $) | nindent 6 }}
   policyTypes: [Ingress, Egress]
+  {{- $in := 0 }}
+  {{- range $e := $edges }}{{ if eq (index $e 1) $c }}{{ $in = add1 $in }}{{ end }}{{ end }}
+  {{- if and (eq $in 0) (ne $c "gateway") }}
+  # Không ai được gọi vào (Grafana: truy cập qua kubectl port-forward, không đi qua mạng pod)
+  ingress: []
+  {{- else }}
   ingress:
     {{- if eq $c "gateway" }}
     # Chỉ ingress controller (Traefik) gọi được gateway
@@ -82,6 +99,7 @@ spec:
         - {protocol: TCP, port: {{ index $e 2 }}}
     {{- end }}
     {{- end }}
+  {{- end }}
   {{- $out := 0 }}
   {{- range $e := $edges }}{{ if eq (index $e 0) $c }}{{ $out = add1 $out }}{{ end }}{{ end }}
   {{- if eq $out 0 }}

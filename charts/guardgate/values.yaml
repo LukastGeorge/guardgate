@@ -46,6 +46,8 @@ apps:
   auth-service:
     enabled: true
     port: 8081
+    # Cổng quản trị (D19): /actuator/prometheus, chỉ Prometheus được gọi
+    managementPort: 9081
     replicas: 1
     digest: ""
     resources:
@@ -73,6 +75,8 @@ apps:
   demo-service:
     enabled: true
     port: 8082
+    # Cổng quản trị (D19): /actuator/prometheus, chỉ Prometheus được gọi
+    managementPort: 9082
     replicas: 1
     digest: ""
     resources:
@@ -87,6 +91,8 @@ apps:
   gateway:
     enabled: true
     port: 8080
+    # Cổng quản trị (D19): /actuator/prometheus, chỉ Prometheus được gọi
+    managementPort: 9080
     replicas: 1
     digest: ""
     resources:
@@ -162,3 +168,28 @@ networkPolicy:
     namespace: kube-system
     podLabels:
       k8s-app: kube-dns
+
+# ---------- Giám sát (GĐ6, D22): Prometheus + Grafana tối giản, tắt mặc định ----------
+# Cấu hình lấy từ files/monitoring (bản sao y hệt monitoring/ của compose; helm-policy test chặn lệch).
+# Prometheus scrape theo DNS Service tĩnh -> không có RBAC, không mount token ServiceAccount.
+# Grafana không có Ingress: truy cập bằng `kubectl -n guardgate port-forward svc/grafana 3000:3000`.
+monitoring:
+  enabled: false
+  prometheus:
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    # uid "nobody" của image
+    runAsUser: 65534
+    retention: 2d
+    # Dev/staging: dữ liệu trên emptyDir (mất khi pod tạo lại); production dùng PVC hoặc dịch vụ managed
+    storageSizeLimit: 1Gi
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 512Mi}
+  grafana:
+    image: grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf
+    runAsUser: 472
+    # GRAFANA_ADMIN_PASSWORD (scripts/k8s/create-secrets.sh)
+    secretName: guardgate-grafana
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 384Mi}

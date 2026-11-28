@@ -76,6 +76,32 @@ expect OPEN    "$DEMO" auth-service 8081
 expect BLOCKED "$DEMO" postgres 5432
 expect BLOCKED "$DEMO" redis 6379
 
+# Cổng quản trị (D19): chỉ Prometheus được tới, kể cả gateway hay pod lạ cũng không
+expect BLOCKED "$STRANGER" auth-service 9081
+expect BLOCKED "$GW" auth-service 9081
+expect BLOCKED "$DEMO" auth-service 9081
+
+# Giám sát (GĐ6), chỉ khi đã bật monitoring.enabled
+PROM=$(kubectl -n "$NS" get pod -l app.kubernetes.io/name=prometheus -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)
+GRAF=$(kubectl -n "$NS" get pod -l app.kubernetes.io/name=grafana -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)
+if [[ -n "$PROM" && -n "$GRAF" ]]; then
+  dns_ok "$GRAF"
+  expect OPEN    "$PROM" auth-service 9081
+  expect OPEN    "$PROM" gateway 9080
+  expect OPEN    "$PROM" demo-service 9082
+  expect BLOCKED "$PROM" auth-service 8081      # chỉ cổng quản trị, không phải API
+  expect BLOCKED "$PROM" postgres 5432
+  expect BLOCKED "$PROM" 1.1.1.1 443
+  expect OPEN    "$GRAF" prometheus 9090
+  expect BLOCKED "$GRAF" auth-service 9081
+  expect BLOCKED "$GRAF" 1.1.1.1 443            # Grafana không gọi ra Internet
+  expect BLOCKED "$STRANGER" prometheus 9090
+  expect BLOCKED "$STRANGER" grafana 3000
+  expect BLOCKED "$GW" prometheus 9090
+else
+  echo "  --  monitoring not deployed, prometheus/grafana checks skipped"
+fi
+
 # Kho dữ liệu không gọi ra ngoài
 expect BLOCKED "$PG" redis 6379
 expect BLOCKED "$PG" 1.1.1.1 443

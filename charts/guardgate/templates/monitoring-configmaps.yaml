@@ -1,0 +1,52 @@
+{{- if .Values.monitoring.enabled }}
+# Nội dung lấy từ files/monitoring = bản sao y hệt monitoring/ (compose dùng); helm-policy test chặn lệch.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "guardgate.labels" . | nindent 4 }}
+    {{- include "guardgate.selectorLabels" (dict "name" "prometheus" "root" .) | nindent 4 }}
+data:
+  prometheus.yml: |-
+    {{- .Files.Get "files/monitoring/prometheus/prometheus.yml" | nindent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-rules
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "guardgate.labels" . | nindent 4 }}
+    {{- include "guardgate.selectorLabels" (dict "name" "prometheus" "root" .) | nindent 4 }}
+data:
+  guardgate.rules.yml: |-
+    {{- .Files.Get "files/monitoring/prometheus/rules/guardgate.rules.yml" | nindent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-provisioning
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "guardgate.labels" . | nindent 4 }}
+    {{- include "guardgate.selectorLabels" (dict "name" "grafana" "root" .) | nindent 4 }}
+data:
+  datasources.yml: |-
+    {{- .Files.Get "files/monitoring/grafana/provisioning/datasources/prometheus.yml" | nindent 4 }}
+  dashboards.yml: |-
+    {{- .Files.Get "files/monitoring/grafana/provisioning/dashboards/guardgate.yml" | nindent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "guardgate.labels" . | nindent 4 }}
+    {{- include "guardgate.selectorLabels" (dict "name" "grafana" "root" .) | nindent 4 }}
+data:
+  guardgate-security.json: |-
+    {{- .Files.Get "files/monitoring/grafana/dashboards/guardgate-security.json" | nindent 4 }}
+{{- end }}

@@ -1,5 +1,7 @@
 package com.guardgate.auth.auth;
 
+import com.guardgate.auth.audit.AuthMetrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -63,7 +65,7 @@ class AuthServiceTest {
     void setUp() {
         when(passwordEncoder.encode(anyString())).thenReturn(DUMMY_HASH);
         service = new AuthService(users, passwordEncoder, loginAttempts, tokenService, refreshTokenService,
-                denylist, audit, clock);
+                denylist, audit, new AuthMetrics(new SimpleMeterRegistry()), clock);
     }
 
     @Test

@@ -76,11 +76,16 @@ spec:
             - name: http
               containerPort: {{ $app.port }}
               protocol: TCP
+            - name: metrics
+              containerPort: {{ $app.managementPort }}
+              protocol: TCP
           env:
             - name: JWT_ISSUER
               value: {{ $.Values.jwt.issuer | quote }}
             - name: JWT_AUDIENCE
               value: {{ $.Values.jwt.audience | quote }}
+            - name: MANAGEMENT_PORT
+              value: {{ $app.managementPort | quote }}
             {{- range $k, $v := $app.env }}
             - name: {{ $k }}
               value: {{ tpl (toString $v) $ | quote }}
@@ -96,13 +101,13 @@ spec:
           resources:
             {{- toYaml $app.resources | nindent 12 }}
           startupProbe:
-            httpGet: {path: /actuator/health/liveness, port: http}
+            httpGet: {path: /livez, port: http}
             {{- toYaml $.Values.probes.startup | nindent 12 }}
           readinessProbe:
-            httpGet: {path: /actuator/health/readiness, port: http}
+            httpGet: {path: /readyz, port: http}
             {{- toYaml $.Values.probes.readiness | nindent 12 }}
           livenessProbe:
-            httpGet: {path: /actuator/health/liveness, port: http}
+            httpGet: {path: /livez, port: http}
             {{- toYaml $.Values.probes.liveness | nindent 12 }}
           volumeMounts:
             # Root FS chỉ đọc; Tomcat/Netty cần /tmp ghi được -> emptyDir trên RAM, có giới hạn dung lượng

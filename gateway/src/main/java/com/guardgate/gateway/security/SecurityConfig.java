@@ -1,5 +1,8 @@
 package com.guardgate.gateway.security;
 
+import org.springframework.core.env.Environment;
+import org.springframework.core.annotation.Order;
+import org.springframework.core.Ordered;
 import com.guardgate.gateway.config.CorsProperties;
 import java.time.Duration;
 import java.util.List;
@@ -28,7 +31,27 @@ import reactor.core.publisher.Mono;
 @EnableWebFluxSecurity
 public class SecurityConfig {
 
+    /**
+     * D19: chain riêng cho CỔNG QUẢN TRỊ, ưu tiên cao nhất. Cổng này chỉ phơi health/info/prometheus và chỉ
+     * Prometheus tới được (không có route, compose không publish, NetworkPolicy) => không yêu cầu token.
+     */
     @Bean
+    @Order(Ordered.HIGHEST_PRECEDENCE)
+    public SecurityWebFilterChain managementWebFilterChain(ServerHttpSecurity http, Environment environment) {
+        return http
+                .securityMatcher(new ManagementPortExchangeMatcher(environment))
+                .csrf(ServerHttpSecurity.CsrfSpec::disable)
+                .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
+                .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
+                .logout(ServerHttpSecurity.LogoutSpec::disable)
+                .requestCache(ServerHttpSecurity.RequestCacheSpec::disable)
+                .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
+                .authorizeExchange(auth -> auth.anyExchange().permitAll())
+                .build();
+    }
+
+    @Bean
+    @Order(Ordered.LOWEST_PRECEDENCE)
     public SecurityWebFilterChain securityWebFilterChain(
             ServerHttpSecurity http,
             Converter<Jwt, Mono<AbstractAuthenticationToken>> jwtAuthenticationConverter,
@@ -48,7 +71,8 @@ public class SecurityConfig {
                         .permitAll()
                         .pathMatchers(HttpMethod.GET, "/api/demo/public").permitAll()
                         .pathMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
-                        .pathMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        // D19: probe ở cổng app; actuator nằm ở cổng quản trị với chain riêng (managementChain)
+                        .pathMatchers(HttpMethod.GET, "/livez", "/readyz").permitAll()
                         .pathMatchers("/api/admin/**", "/api/demo/admin/**").hasRole("ADMIN")
                         // Deny-by-default: route mới mà quên khai báo sẽ yêu cầu đăng nhập
                         .anyExchange().authenticated())

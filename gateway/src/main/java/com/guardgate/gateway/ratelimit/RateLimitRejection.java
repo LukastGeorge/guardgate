@@ -20,7 +20,7 @@ public class RateLimitRejection {
     }
 
     public Mono<Void> reject(ServerWebExchange exchange, RateLimitPolicy policy) {
-        metrics.increment(policy.metricReason());
+        metrics.increment(policy.blockReason());
         HttpHeaders headers = exchange.getResponse().getHeaders();
         headers.set(HttpHeaders.RETRY_AFTER, String.valueOf(properties.get(policy).retryAfterSeconds()));
         headers.set("X-RateLimit-Remaining", "0");

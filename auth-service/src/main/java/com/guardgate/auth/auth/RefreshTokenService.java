@@ -2,6 +2,7 @@ package com.guardgate.auth.auth;
 
 import com.guardgate.auth.audit.AuditEventType;
 import com.guardgate.auth.audit.AuditService;
+import com.guardgate.auth.audit.AuthMetrics;
 import com.guardgate.auth.config.JwtProperties;
 import com.guardgate.auth.user.User;
 import com.guardgate.auth.web.ClientInfo;
@@ -36,14 +37,16 @@ public class RefreshTokenService {
 
     private final RefreshTokenRepository repository;
     private final AuditService auditService;
+    private final AuthMetrics metrics;
     private final JwtProperties jwtProperties;
     private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public RefreshTokenService(RefreshTokenRepository repository, AuditService auditService,
+    public RefreshTokenService(RefreshTokenRepository repository, AuditService auditService, AuthMetrics metrics,
                                JwtProperties jwtProperties, Clock clock) {
         this.repository = repository;
         this.auditService = auditService;
+        this.metrics = metrics;
         this.jwtProperties = jwtProperties;
         this.clock = clock;
     }
@@ -74,6 +77,7 @@ public class RefreshTokenService {
                     user.getId(), current.getFamilyId(), revoked);
             auditService.record(AuditEventType.REFRESH_TOKEN_REUSE_DETECTED, user.getId(), user.getEmail(), client,
                     false, "family=" + current.getFamilyId());
+            metrics.refreshReuse();
             throw new InvalidRefreshTokenException();
         }
         if (current.isRevoked() || current.isExpiredAt(now) || !user.isEnabled() || user.isLockedAt(now)) {

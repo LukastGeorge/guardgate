@@ -18,5 +18,9 @@ spec:
       port: {{ $app.port }}
       targetPort: http
       protocol: TCP
+    - name: metrics
+      port: {{ $app.managementPort }}
+      targetPort: metrics
+      protocol: TCP
 {{- end }}
 {{- end }}

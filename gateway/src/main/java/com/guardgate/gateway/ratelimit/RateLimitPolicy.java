@@ -2,25 +2,25 @@ package com.guardgate.gateway.ratelimit;
 
 public enum RateLimitPolicy {
     /** POST /api/auth/{login,register,refresh} theo IP: chặt nhất, chống brute-force/credential stuffing. */
-    AUTH_IP("auth-ip", "rate_limit_auth_ip"),
+    AUTH_IP("auth-ip", BlockReason.RATE_LIMIT_AUTH_IP),
     /** Mọi request theo IP: chống flood. */
-    IP("ip", "rate_limit_ip"),
+    IP("ip", BlockReason.RATE_LIMIT_IP),
     /** Request đã xác thực theo user (sub): chống một tài khoản bị lạm dụng từ nhiều IP. */
-    USER("user", "rate_limit_user");
+    USER("user", BlockReason.RATE_LIMIT_USER);
 
     private final String id;
-    private final String metricReason;
+    private final BlockReason blockReason;
 
-    RateLimitPolicy(String id, String metricReason) {
+    RateLimitPolicy(String id, BlockReason blockReason) {
         this.id = id;
-        this.metricReason = metricReason;
+        this.blockReason = blockReason;
     }
 
     public String id() {
         return id;
     }
 
-    public String metricReason() {
-        return metricReason;
+    public BlockReason blockReason() {
+        return blockReason;
     }
 }

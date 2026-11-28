@@ -1,5 +1,6 @@
 package com.guardgate.auth.config;
 
+import org.springframework.core.env.Environment;
 import com.guardgate.auth.oauth2.GitHubOAuth2UserService;
 import com.guardgate.auth.oauth2.OAuth2LoginFailureHandler;
 import com.guardgate.auth.oauth2.OAuth2LoginSuccessHandler;
@@ -46,6 +47,26 @@ public class SecurityConfig {
                           ProblemDetailAccessDeniedHandler accessDeniedHandler) {
         this.authenticationEntryPoint = authenticationEntryPoint;
         this.accessDeniedHandler = accessDeniedHandler;
+    }
+
+    /**
+     * D19: chain riêng cho CỔNG QUẢN TRỊ, ưu tiên cao nhất. Cổng này chỉ phơi health/info/prometheus
+     * (management.endpoints.web.exposure) và chỉ Prometheus tới được (không route qua gateway/Ingress,
+     * compose không publish, NetworkPolicy) => không yêu cầu token; endpoint khác không tồn tại => 404.
+     */
+    @Bean
+    @Order(0)
+    public SecurityFilterChain managementChain(HttpSecurity http, Environment environment) throws Exception {
+        return http
+                .securityMatcher(new ManagementPortRequestMatcher(environment))
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .requestCache(cache -> cache.disable())
+                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+                .build();
     }
 
     @Bean
@@ -96,7 +117,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, PUBLIC_POST_ENDPOINTS).permitAll()
                         .requestMatchers(HttpMethod.GET, "/.well-known/jwks.json").permitAll()
-                        .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
+                        // D19: probe ở cổng app; actuator nằm ở cổng quản trị với chain riêng (managementChain)
+                        .requestMatchers("/livez", "/readyz").permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         // Deny-by-default: endpoint mới thêm vào mà quên cấu hình sẽ yêu cầu đăng nhập

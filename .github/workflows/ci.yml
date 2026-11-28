@@ -172,14 +172,21 @@ jobs:
           mv "$RUNNER_TEMP/linux-amd64/helm" "$RUNNER_TEMP/bin/helm"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Chart policy (helm lint + kubeconform -strict + securityContext/secret/network rules)
+        # Không tham số: kiểm tra cả cấu hình mặc định lẫn ci/monitoring-values.yaml
         run: bash scripts/tests/helm-policy.test.sh
+      - name: Monitoring config (promtool check + rule unit tests + dashboard metrics)
+        run: bash scripts/tests/monitoring-config.test.sh
       - name: The policy test itself rejects a deliberately insecure values file
         run: |
           if bash scripts/tests/helm-policy.test.sh scripts/tests/testdata/helm-bad-values.yaml; then
             echo "::error::helm-policy test accepted helm-bad-values.yaml"; exit 1
           fi
       - name: Trivy config on the chart (fail on HIGH/CRITICAL)
-        run: docker run --rm -v "$PWD/charts:/charts:ro" "$TRIVY_IMAGE" config --severity HIGH,CRITICAL --exit-code 1 /charts/guardgate
+        run: |
+          docker run --rm -v "$PWD/charts:/charts:ro" "$TRIVY_IMAGE" config --severity HIGH,CRITICAL --exit-code 1 /charts/guardgate
+          # Cả cấu hình bật Prometheus/Grafana
+          docker run --rm -v "$PWD/charts:/charts:ro" "$TRIVY_IMAGE" config --severity HIGH,CRITICAL --exit-code 1 \
+            --helm-values /charts/guardgate/ci/monitoring-values.yaml /charts/guardgate
       - name: create-secrets.sh never leaks values
         run: bash scripts/tests/create-secrets.test.sh
 
@@ -371,8 +378,8 @@ jobs:
         env:
           GG_PULL_SECRET_FILE: ${{ runner.temp }}/pull.json
         run: |
-          GG_IMAGE_REGISTRY="$IMAGE_REGISTRY" GG_IMAGE_TAG="$IMAGE_TAG" GG_IMAGE_DIGESTS="$GG_IMAGE_DIGESTS" \
-            bash scripts/k8s/up.sh .env
+          GG_MONITORING=1 GG_IMAGE_REGISTRY="$IMAGE_REGISTRY" GG_IMAGE_TAG="$IMAGE_TAG" \
+            GG_IMAGE_DIGESTS="$GG_IMAGE_DIGESTS" bash scripts/k8s/up.sh .env
           rm -f "$GG_PULL_SECRET_FILE"
       - name: Running workloads use exactly the verified digests
         run: |
@@ -395,6 +402,13 @@ jobs:
         run: bash scripts/smoke-test.sh "$BASE_URL"
       - name: NetworkPolicy runtime checks
         run: bash scripts/tests/k8s-netpol.test.sh
+      - name: Monitoring stack (Prometheus targets, alert rules, metrics, Grafana)
+        run: |
+          # Prometheus/Grafana không có Ingress (D22): chỉ tới được qua port-forward của API server
+          kubectl -n guardgate port-forward svc/prometheus 9090:9090 >/dev/null 2>&1 &
+          kubectl -n guardgate port-forward svc/grafana 3000:3000 >/dev/null 2>&1 &
+          sleep 3
+          bash scripts/tests/monitoring-runtime.test.sh http://127.0.0.1:9090 http://127.0.0.1:3000 "$BASE_URL"
       - name: OWASP ZAP baseline (passive scan)
         run: |
           mkdir -p zap && cp .zap/rules.tsv zap/ && chmod 777 zap

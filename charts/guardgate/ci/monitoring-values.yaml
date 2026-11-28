@@ -1,0 +1,3 @@
+# Helm convention: values để CI/test render chart với stack giám sát bật (GĐ6)
+monitoring:
+  enabled: true
