@@ -46,6 +46,8 @@ apps:
   auth-service:
     enabled: true
     port: 8081
+    # Cổng quản trị (D19): /actuator/prometheus, chỉ Prometheus được gọi
+    managementPort: 9081
     replicas: 1
     digest: ""
     resources:
@@ -73,6 +75,8 @@ apps:
   demo-service:
     enabled: true
     port: 8082
+    # Cổng quản trị (D19): /actuator/prometheus, chỉ Prometheus được gọi
+    managementPort: 9082
     replicas: 1
     digest: ""
     resources:
@@ -87,6 +91,8 @@ apps:
   gateway:
     enabled: true
     port: 8080
+    # Cổng quản trị (D19): /actuator/prometheus, chỉ Prometheus được gọi
+    managementPort: 9080
     replicas: 1
     digest: ""
     resources:

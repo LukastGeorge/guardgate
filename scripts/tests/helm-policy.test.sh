@@ -76,7 +76,13 @@ violations=$(jq -r \
             then ( $p.spec.containers[0] as $c
                    | (if $c.startupProbe == null then "\($p.name): startupProbe required" else empty end),
                      (if $c.readinessProbe == null then "\($p.name): readinessProbe required" else empty end),
-                     (if $c.livenessProbe == null then "\($p.name): livenessProbe required" else empty end) )
+                     (if $c.livenessProbe == null then "\($p.name): livenessProbe required" else empty end),
+                     # D19: actuator ở cổng quản trị -> probe phải dùng /livez, /readyz trên cổng app
+                     ( [$c.startupProbe, $c.readinessProbe, $c.livenessProbe][] | select(. != null)
+                       | select((.httpGet.path // "") | IN("/livez","/readyz") | not)
+                       | "\($p.name): probes must use /livez or /readyz (got \(.httpGet.path // "non-http"))" ),
+                     ( if ([$c.ports[]? | select(.name == "metrics")] | length) != 1
+                         then "\($p.name): container must expose a named \"metrics\" port" else empty end ) )
             else empty end )
     ] )
   | .[]' <<<"$docs")

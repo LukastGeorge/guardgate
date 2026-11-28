@@ -41,6 +41,8 @@ public final class GatewayTestInfra {
         registry.add("DEMO_SERVICE_URL", () -> demoServiceUrl);
         registry.add("JWT_JWK_SET_URI", () -> downstreamUrl() + "/.well-known/jwks.json");
         registry.add("GATEWAY_RESPONSE_TIMEOUT", () -> "1s");
+        // Mỗi context test một cổng quản trị ngẫu nhiên (cổng cố định 9080 sẽ đụng nhau giữa các context được cache)
+        registry.add("management.server.port", () -> "0");
         registry.add("CORS_ALLOWED_ORIGINS", () -> ALLOWED_ORIGIN);
     }
 

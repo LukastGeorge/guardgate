@@ -70,12 +70,26 @@ guardgate:
       audience: ${JWT_AUDIENCE:guardgate}
 
 management:
+  # D19: actuator nằm trên CỔNG QUẢN TRỊ riêng (cổng app + 1000). Cổng này không bao giờ được route qua
+  # gateway/Ingress, compose không publish, NetworkPolicy chỉ mở cho Prometheus => scrape không cần token.
+  server:
+    port: ${MANAGEMENT_PORT:9080}
   endpoints:
     web:
       exposure:
-        include: health,info
+        # Chỉ những endpoint cần thiết; /actuator/env, /heapdump... tuyệt đối không mở
+        include: health,info,prometheus
   endpoint:
     health:
       show-details: never
       probes:
         enabled: true
+        # /livez, /readyz trên CỔNG APP: kubelet/Docker kiểm tra đúng cổng đang phục vụ traffic
+        add-additional-paths: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      # Bucket histogram để Prometheus tính p95 bằng histogram_quantile()
+      percentiles-histogram:
+        http.server.requests: true

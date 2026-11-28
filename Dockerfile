@@ -50,13 +50,13 @@ COPY --from=extract /extract/layers/spring-boot-loader/ ./
 COPY --from=extract /extract/layers/snapshot-dependencies/ ./
 COPY --from=extract /extract/layers/application/ ./
 
-# ARG không tồn tại lúc chạy; HEALTHCHECK cần ENV
+# ARG không tồn tại lúc chạy; HEALTHCHECK cần ENV. /readyz nằm trên cổng app (actuator ở cổng quản trị, D19)
 ENV PORT=${PORT}
 EXPOSE ${PORT}
 USER 10001:10001
 
 HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=5 \
-  CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/actuator/health/readiness" || exit 1
+  CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/readyz" || exit 1
 
 # Exec form: java là PID 1, nhận SIGTERM trực tiếp để shutdown gọn
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-Djava.io.tmpdir=/tmp", \

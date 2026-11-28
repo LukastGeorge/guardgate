@@ -19,6 +19,8 @@ uid=$(docker run --rm --entrypoint id "$IMAGE" -u)
 # 2. Có healthcheck để Docker/compose biết khi nào app sẵn sàng
 [[ -n "$(docker image inspect -f '{{if .Config.Healthcheck}}yes{{end}}' "$IMAGE")" ]] \
   || fail "no HEALTHCHECK declared"
+# D19: actuator đã chuyển sang cổng quản trị -> healthcheck phải dùng /readyz trên cổng app
+docker image inspect -f '{{json .Config.Healthcheck.Test}}' "$IMAGE" | grep -q '/readyz'   || fail "HEALTHCHECK must probe /readyz on the app port"
 
 # 3. Không có secret, source hay công cụ build trong image
 leaked=$(docker run --rm --entrypoint sh "$IMAGE" -c \

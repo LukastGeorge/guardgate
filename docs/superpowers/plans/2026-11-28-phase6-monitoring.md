@@ -52,7 +52,11 @@
 **Files:**
 - Modify: `auth-service/pom.xml`, `gateway/pom.xml`, `demo-service/pom.xml` (thêm `io.micrometer:micrometer-registry-prometheus`, version theo BOM)
 - Modify: `*/src/main/resources/application.yml` (`management.server.port: ${MANAGEMENT_PORT:<port>}`, exposure, `probes.add-additional-paths: true`, histogram, tag `application`)
-- Modify: 3 `SecurityConfig` (permitAll cho `/livez`, `/readyz`; cổng quản trị: permitAll `EndpointRequest.toAnyEndpoint()`)
+- Modify: 3 `SecurityConfig`:
+  - permitAll cho `/livez`, `/readyz`
+  - thêm chain `managementChain` ưu tiên cao nhất, khớp theo cổng cục bộ so với `local.management.port` (`ManagementPortRequestMatcher` / `ManagementPortExchangeMatcher`), permitAll
+  - *as-built:* so theo cổng tường minh hơn `EndpointRequest`; endpoint không mở trả 404 chứ không phải 401
+  - IT bật exporter bằng `@AutoConfigureObservability(tracing = false)`, vì `@SpringBootTest` mặc định tắt exporter
 - Modify: `Dockerfile` (HEALTHCHECK → `http://127.0.0.1:${PORT}/readyz`), `scripts/verify-image.sh` (kiểm tra HEALTHCHECK chứa `/readyz`)
 - Modify: `charts/guardgate/templates/app-deployment.yaml` (probe `/livez`, `/readyz`; thêm containerPort `metrics`), `values.yaml` (`apps.*.managementPort`), `app-service.yaml` (port `metrics`)
 - Modify: `scripts/tests/helm-policy.test.sh` (probe path phải là `/livez` hoặc `/readyz`)
@@ -61,15 +65,15 @@
 **Interfaces:**
 - Produces: `GET :<mgmt>/actuator/prometheus` (200, `text/plain`, không cần token); `GET :<app>/livez|/readyz` (200).
 
-- [ ] **Step 1: Viết `ManagementPortIT`** (mỗi service; `management.server.port=0`, lấy cổng bằng `@LocalManagementPort`):
+- [x] **Step 1: Viết `ManagementPortIT`** (mỗi service; `management.server.port=0`, lấy cổng bằng `@LocalManagementPort`):
   - `prometheusOnManagementPortNeedsNoToken`: 200, body chứa `jvm_memory_used_bytes` và `application="<tên service>"`.
   - `actuatorIsNotServedOnAppPort`: `/actuator/prometheus` và `/actuator/health` trên cổng app không trả 200.
   - `probesOnAppPort`: `/livez`, `/readyz` → 200, body không có `components`/`details`.
   - `sensitiveEndpointsStayClosed`: `/actuator/env`, `/actuator/heapdump` trên cổng quản trị → 404.
   - Gateway có thêm `actuatorIsNotRoutedToDownstream`: `/actuator/prometheus` đi qua route của gateway → 404.
-- [ ] **Step 2: Chạy** `./mvnw -q verify -pl auth-service,gateway,demo-service` → FAIL (chưa có registry, chưa có cổng quản trị).
-- [ ] **Step 3: Cấu hình + SecurityConfig + Dockerfile + chart** đến khi pass. `verify-image.sh` thêm điều kiện: `Healthcheck.Test` chứa `/readyz`.
-- [ ] **Step 4: Chạy** `./mvnw -q verify`, `bash scripts/tests/helm-policy.test.sh`, build lại một image rồi `bash scripts/verify-image.sh <image>` → tất cả xanh.
+- [x] **Step 2: Chạy** `./mvnw -q verify -pl auth-service,gateway,demo-service` → FAIL (chưa có registry, chưa có cổng quản trị).
+- [x] **Step 3: Cấu hình + SecurityConfig + Dockerfile + chart** đến khi pass. `verify-image.sh` thêm điều kiện: `Healthcheck.Test` chứa `/readyz`.
+- [x] **Step 4: Chạy** `./mvnw -q verify`, `bash scripts/tests/helm-policy.test.sh`, build lại một image rồi `bash scripts/verify-image.sh <image>` → tất cả xanh.
 - [ ] **Step 5: Commit:** `feat(metrics): prometheus on a dedicated management port, probes on /livez /readyz`
 
 ### Task 2: Metric nghiệp vụ của auth-service

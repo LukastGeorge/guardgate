@@ -271,7 +271,8 @@ class AuthFlowIT extends AbstractIntegrationTest {
 
     @Test
     void responsesCarrySecurityHeaders() throws Exception {
-        mvc.perform(get("/actuator/health"))
+        // Endpoint public trên cổng app (actuator đã chuyển sang cổng quản trị, D19)
+        mvc.perform(get("/readyz"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
                 .andExpect(header().string("X-Frame-Options", "DENY"))
