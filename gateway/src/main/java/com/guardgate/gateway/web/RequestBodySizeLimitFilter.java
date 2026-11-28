@@ -1,5 +1,7 @@
 package com.guardgate.gateway.web;
 
+import com.guardgate.gateway.ratelimit.BlockedRequestMetrics;
+import com.guardgate.gateway.ratelimit.BlockReason;
 import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
@@ -30,15 +32,19 @@ import reactor.core.publisher.Mono;
 public class RequestBodySizeLimitFilter implements WebFilter, Ordered {
 
     private final long maxBytes;
+    private final BlockedRequestMetrics metrics;
 
-    public RequestBodySizeLimitFilter(@Value("${guardgate.gateway.max-request-body-size:1MB}") DataSize maxSize) {
+    public RequestBodySizeLimitFilter(@Value("${guardgate.gateway.max-request-body-size:1MB}") DataSize maxSize,
+                                      BlockedRequestMetrics metrics) {
         this.maxBytes = maxSize.toBytes();
+        this.metrics = metrics;
     }
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         long declared = exchange.getRequest().getHeaders().getContentLength();
         if (declared > maxBytes) {
+            metrics.increment(BlockReason.BODY_TOO_LARGE);
             return ProblemResponses.write(exchange, HttpStatus.PAYLOAD_TOO_LARGE, "Request body is too large");
         }
         ServerHttpRequestDecorator limited = new ServerHttpRequestDecorator(exchange.getRequest()) {
@@ -48,6 +54,7 @@ public class RequestBodySizeLimitFilter implements WebFilter, Ordered {
                 return super.getBody().map(buffer -> {
                     if (total.addAndGet(buffer.readableByteCount()) > maxBytes) {
                         DataBufferUtils.release(buffer);
+                        metrics.increment(BlockReason.BODY_TOO_LARGE);
                         throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE);
                     }
                     return buffer;

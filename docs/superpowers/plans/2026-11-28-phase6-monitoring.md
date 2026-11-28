@@ -106,15 +106,15 @@
 - Modify: `gateway/.../ratelimit/BlockedRequestMetrics.java` (đăng ký sẵn cả 6 reason; đổi method thành `increment(BlockReason)`)
 - Create: `gateway/.../ratelimit/BlockReason.java` (`enum`; `RateLimitPolicy.metricReason()` trả về `BlockReason`)
 - Modify: `security/ProblemDetailServerAuthenticationEntryPoint.java` (`UNAUTHENTICATED`), `security/ProblemDetailServerAccessDeniedHandler.java` (`FORBIDDEN`), `web/RequestBodySizeLimitFilter.java` (`BODY_TOO_LARGE`)
-- Test: `gateway/src/test/java/com/guardgate/gateway/ratelimit/BlockedRequestMetricsTest.java`, thêm assertion vào `GatewayRoutingSecurityIT`
+- Test: `gateway/src/test/java/com/guardgate/gateway/ratelimit/BlockedRequestMetricsTest.java`, `gateway/src/test/java/com/guardgate/gateway/BlockedRequestMetricsIT.java` (*as-built:* IT riêng thay vì thêm assertion vào `GatewayRoutingSecurityIT`)
 
 **Interfaces:**
 - Produces: `enum BlockReason { RATE_LIMIT_IP, RATE_LIMIT_AUTH_IP, RATE_LIMIT_USER, UNAUTHENTICATED, FORBIDDEN, BODY_TOO_LARGE }`, mỗi giá trị có `tag()`.
 
-- [ ] **Step 1: Test:**
+- [x] **Step 1: Test:**
   - `allReasonsExistAtZero`.
   - Trong `GatewayRoutingSecurityIT`: không có token → `unauthenticated` +1; USER gọi route admin → `forbidden` +1; body 2 MB → `body_too_large` +1; token bị thu hồi → `unauthenticated` +1.
-- [ ] **Step 2: Chạy** → FAIL. **Step 3: Cài đặt** → PASS (các IT rate limit hiện có vẫn xanh).
+- [x] **Step 2: Chạy** → FAIL. **Step 3: Cài đặt** → PASS (các IT rate limit hiện có vẫn xanh).
 - [ ] **Step 4: Commit:** `feat(metrics): gateway counts auth, authorization and body-size rejections`
 
 ### Task 4: Cấu hình Prometheus + Grafana dùng chung, compose profile `monitoring`
