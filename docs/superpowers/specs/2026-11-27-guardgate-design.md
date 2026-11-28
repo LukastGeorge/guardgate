@@ -134,7 +134,7 @@ sequenceDiagram
 
 ## 4. Quyết định thiết kế
 
-Trạng thái: ✅ đã chốt (D5–D13 duyệt 2026-11-27; D14, D15, D18 duyệt 2026-11-28) · 🟡 **đề xuất, cần bàn**.
+Trạng thái: ✅ đã chốt (D5–D13 duyệt 2026-11-27; D14, D15, D18, D16, D17, D20, D21 duyệt 2026-11-28) · 🟡 **đề xuất, cần bàn**.
 
 | # | Quyết định | Lý do / Đánh đổi | |
 |---|---|---|---|
@@ -153,8 +153,10 @@ Trạng thái: ✅ đã chốt (D5–D13 duyệt 2026-11-27; D14, D15, D18 duy�
 | D13 | Timeout tới downstream: connect 2s, response 5s; body tối đa 1 MB | Chống treo kết nối và payload quá lớn (DoS) | ✅ |
 | D14 | Image runtime: `eclipse-temurin:21-jre-alpine`, user uid 10001, Spring Boot layered jar | Có shell/wget cho healthcheck và debug; distroless an toàn hơn nhưng khó học/debug | ✅ |
 | D15 | Staging cho CI: cluster **kind** dựng tạm trong runner GitHub Actions; deploy bằng Helm (giai đoạn 5); trước khi có Helm thì dùng docker compose | Miễn phí, tái lập được, không cần server thật | ✅ |
-| D16 | K8s local: **k3d** (k3s chạy trong Docker) trên Windows | Nhẹ hơn minikube, có sẵn Traefik ingress như k3s thật | 🟡 |
-| D17 | Postgres/Redis trên K8s: tự viết StatefulSet tối giản trong chart (chỉ cho dev/staging) | Bitnami đã đổi chính sách image (2025); production nên dùng dịch vụ managed | 🟡 |
+| D16 | K8s: **k3d** (k3s chạy trong Docker) cho **cả local lẫn CI** (thay kind ở D15 cho phần staging GĐ5) | Đúng "k3s" trong yêu cầu; có sẵn Traefik ingress và NetworkPolicy controller (kube-router) như k3s thật; một công cụ cho cả hai nơi | ✅ |
+| D17 | Postgres/Redis trên K8s: tự viết StatefulSet tối giản trong chart (chỉ cho dev/staging) | Bitnami đã đổi chính sách image (2025); production nên dùng dịch vụ managed | ✅ |
+| D20 | Ingress: **Traefik** có sẵn của k3s; Ingress chỉ trỏ tới gateway | ingress-nginx đã bị retire (2026) nên không chọn; Traefik đi kèm k3s, không phải cài thêm | ✅ |
+| D21 | Secret K8s: **mỗi component một Secret** (auth, gateway, postgres-admin, redis), sinh từ `.env` bằng script, chart chỉ tham chiếu `existingSecret` | Bài học GĐ4 (env_file): gateway không được mount khoá ký JWT; secret không bao giờ nằm trong values.yaml hay git | ✅ |
 | D18 | Supply chain bổ sung: pin GitHub Actions theo SHA, Dependabot, SBOM CycloneDX, ký image bằng cosign (keyless) | Xu hướng SLSA; cosign và SBOM là tuỳ chọn, có thể bỏ nếu muốn gọn | ✅ |
 | D19 | Metrics: `/actuator/prometheus` mở trên **cổng quản trị riêng** (9090 nội bộ), không route qua gateway | Không lộ metrics ra Internet | 🟡 |
 
@@ -299,7 +301,7 @@ flowchart LR
     F --> G[Trivy image]
     G --> H{branch main?}
     H -- yes --> I[push GHCR<br/>+ SBOM, cosign]
-    I --> J[deploy staging<br/>kind + Helm / compose]
+    I --> J[deploy staging<br/>k3d + Helm, đúng digest đã verify]
     J --> K[OWASP ZAP baseline]
     H -- no / PR --> L[stop]
 ```
@@ -307,13 +309,26 @@ flowchart LR
 - **Cổng chặn:** Semgrep có kết quả mức ERROR, Gitleaks phát hiện bất kỳ leak nào, Trivy có HIGH/CRITICAL (`--exit-code 1 --ignore-unfixed`), ZAP có cảnh báo mức High → FAIL. Upload SARIF lên tab Security của GitHub.
 - Quyền workflow tối thiểu (`permissions:` theo từng job), action pin theo SHA (D18), Dependabot cho Maven, Docker và Actions.
 
-### Giai đoạn 5: Helm + Kubernetes 🟡 Chờ duyệt
+### Giai đoạn 5: Helm + Kubernetes ✅ Hoàn thành (2026-11-28)
 - Chart `charts/guardgate`: 3 Deployment + Service, Postgres/Redis (D17), Ingress (Traefik) **chỉ trỏ tới gateway**.
 - Pod security: `runAsNonRoot`, `readOnlyRootFilesystem`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault`, namespace gắn nhãn Pod Security Admission `restricted`.
 - NetworkPolicy mặc định deny-all, chỉ mở: ingress→gateway, gateway→auth/demo/redis, auth→postgres/redis, demo→auth (JWKS).
 - Secret: chart dùng `existingSecret`; secret được tạo từ `.env` bằng script (không commit); ghi chú hướng production (External Secrets / Sealed Secrets).
 - Liveness/readiness probe từ Actuator, resource requests/limits, `GATEWAY_TRUSTED_PROXIES=1`.
 - **Nghiệm thu:** `helm lint`, `helm template | kubeconform`, Trivy config scan không có HIGH; deploy lên k3d (D16) và smoke test qua ingress đều pass.
+- **Thực tế (as-built), khác với plan:**
+  - Secret `guardgate-auth` có thêm `REDIS_PASSWORD`, vì auth-service ghi denylist khi logout.
+  - Namespace được tạo **trước** khi cài chart (`namespace.create=false`), vì Secret phải có sẵn trước khi pod chạy.
+    `up.sh` render chính template namespace của chart, nên nhãn PSA chỉ khai báo ở một chỗ.
+  - `enableServiceLinks: false`: biến `*_PORT=tcp://…` mà K8s tự bơm vào trùng tên với cấu hình của app.
+  - Init container `wait-for-deps` (dùng lại image của app, có busybox `nc`) thay cho `depends_on`. Lần dựng cluster mới:
+    0 restart, 0 vi phạm PSA.
+  - Traefik mặc định ghi đè `X-Forwarded-For` của client. Kể cả khi cố tình đặt sai `GATEWAY_TRUSTED_PROXIES=2`, client vẫn
+    không giả được IP (đã thử).
+  - Smoke test: bucket `auth-ip` nạp lại theo mốc giây nguyên, nên bước chống brute force chấp nhận 429 trong 15 lần thử,
+    và bước kiểm tra XFF giả dùng 3 IP khác nhau.
+  - CI staging deploy **đúng digest mà cosign đã verify** (đóng minor #5 của GĐ4). Cluster kéo image từ GHCR bằng token
+    `packages:read` ngắn hạn. Helm và k3d được cài từ release chính thức, SHA256 ghim trong workflow.
 
 ```mermaid
 flowchart TB
