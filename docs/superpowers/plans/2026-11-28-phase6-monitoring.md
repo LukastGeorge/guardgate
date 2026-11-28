@@ -24,7 +24,7 @@
 - D24: label không bao giờ chứa email, user id, IP hay token. Mọi cặp (metric, reason) ở trên phải có mặt với giá trị 0 ngay khi khởi động.
 - `management.metrics.distribution.percentiles-histogram.http.server.requests: true` (để tính p95 bằng `histogram_quantile`). Tag chung `application=<tên service>`.
 - Alert rule (D23), nằm trong `monitoring/prometheus/rules/guardgate.rules.yml`:
-  - `GuardGateLoginFailureSpike`: `sum(rate(guardgate_auth_login_failures_total[1m])) * 60 > 20`, kéo dài 1 phút, severity warning
+  - `GuardGateLoginFailureSpike`: `sum(rate(guardgate_auth_login_failures_total[2m])) * 60 > 20` (*as-built:* 2m, vì range của Prometheus 3 mở bên trái), kéo dài 1 phút, severity warning
   - `GuardGateRefreshTokenReuse`: `increase(guardgate_auth_refresh_reuse_total[5m]) > 0`, severity critical
   - `GuardGateHigh5xxRatio`: tỉ lệ 5xx của `http_server_requests_seconds_count` theo `application` > 0.05, kéo dài 5 phút
   - `GuardGateTargetDown`: `up == 0`, kéo dài 1 phút
@@ -120,8 +120,8 @@
 ### Task 4: Cấu hình Prometheus + Grafana dùng chung, compose profile `monitoring`
 
 **Files:**
-- Create: `monitoring/prometheus/prometheus.yml` (scrape 15s; job `guardgate` với target lấy từ file `targets/*.yml`)
-- Create: `monitoring/prometheus/targets/compose.yml` (`auth-service:9081`, `gateway:9080`, `demo-service:9082`)
+- Create: `monitoring/prometheus/prometheus.yml` (scrape 15s; job `guardgate`, `static_configs` `auth-service:9081`, `gateway:9080`, `demo-service:9082`)
+  - *as-built:* tên Service trên K8s trùng với compose, nên một file dùng cho cả hai môi trường, không cần `targets/`
 - Create: `monitoring/prometheus/rules/guardgate.rules.yml`, `monitoring/prometheus/rules/guardgate.rules.test.yml`
 - Create: `monitoring/grafana/provisioning/datasources/prometheus.yml`, `monitoring/grafana/provisioning/dashboards/guardgate.yml`, `monitoring/grafana/dashboards/guardgate-security.json`
 - Modify: `docker-compose.yml` (service `prometheus`, `grafana` với `profiles: [monitoring]`), `.env.example` (`GRAFANA_ADMIN_PASSWORD=`)
@@ -130,22 +130,22 @@
 **Interfaces:**
 - Produces: thư mục `monitoring/` mà Task 5 nhúng vào chart. Job Prometheus tên `guardgate`, label `application` lấy từ tag của Micrometer.
 
-- [ ] **Step 1: `guardgate.rules.test.yml`:** với mỗi alert, một case bắn và một case không bắn. Có case: refresh reuse đi từ `0 0 1` → bắn; login failures 30/phút trong 2 phút → bắn, 10/phút → không bắn; 5xx 10% → bắn, 1% → không bắn.
-- [ ] **Step 2: `monitoring-config.test.sh`:**
+- [x] **Step 1: `guardgate.rules.test.yml`:** với mỗi alert, một case bắn và một case không bắn. Có case: refresh reuse đi từ `0 0 1` → bắn; login failures 30/phút trong 2 phút → bắn, 10/phút → không bắn; 5xx 10% → bắn, 1% → không bắn.
+- [x] **Step 2: `monitoring-config.test.sh`:**
   - Chạy `promtool check config`, `promtool check rules`, `promtool test rules` trong image Prometheus (pin digest).
   - Dashboard JSON hợp lệ.
   - Mọi tên metric trong các `expr` thuộc tập: metric ở Global Constraints, `http_server_requests_seconds_*`, `jvm_*`, `process_*`, `up`.
   - Dashboard có đủ 5 panel theo spec: blocked theo reason, login failure theo thời gian, accounts locked, 4xx/5xx, latency p95.
   → chạy, FAIL.
-- [ ] **Step 3: Viết config + dashboard + compose** → `monitoring-config.test.sh` PASS.
-- [ ] **Step 4: Runtime:**
+- [x] **Step 3: Viết config + dashboard + compose** → `monitoring-config.test.sh` PASS.
+- [x] **Step 4: Runtime:**
   - `docker compose --profile monitoring up -d --build --wait`, rồi `bash scripts/smoke-test.sh`.
   - `bash scripts/tests/monitoring-runtime.test.sh http://127.0.0.1:9090` phải thấy:
     - 3 target `up == 1`
     - `guardgate_auth_login_failures_total{reason="bad_credentials"} > 0`
     - `guardgate_gateway_blocked_requests_total{reason="rate_limit_auth_ip"} > 0`
     - Grafana `/api/health` OK; đăng nhập không có mật khẩu → 401; dashboard `guardgate-security` tồn tại (gọi API với mật khẩu admin từ `.env`, không in ra)
-    - `curl 127.0.0.1:8080/actuator/prometheus` → 404
+    - `curl 127.0.0.1:8080/actuator/prometheus` → không phải 200, body không có dữ liệu metric (*as-built:* 401 khi không có token, vì cổng app áp dụng deny-by-default)
 - [ ] **Step 5: Commit:** `feat(monitoring): prometheus rules with unit tests, grafana dashboard, compose profile`
 
 ### Task 5: Giám sát trên K8s (chart) + CI

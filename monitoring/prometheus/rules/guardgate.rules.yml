@@ -1,0 +1,47 @@
+# Alert rule (D23): đánh giá trong Prometheus, xem ở tab Alerts của Prometheus/Grafana (không có Alertmanager).
+# Mỗi rule có unit test trong guardgate.rules.test.yml (promtool test rules).
+groups:
+  - name: guardgate-security
+    rules:
+      - alert: GuardGateLoginFailureSpike
+        # > 20 lần đăng nhập thất bại mỗi phút trên toàn hệ thống: brute force / credential stuffing.
+        # Cửa sổ 2m (không phải 1m): range của Prometheus 3 mở bên trái, cần >= 2 mẫu trong cửa sổ để tính rate.
+        expr: sum(rate(guardgate_auth_login_failures_total[2m])) * 60 > 20
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 20 failed logins per minute
+          description: Possible brute force or credential stuffing. Check the AUDIT log for source IPs and accounts.
+
+      - alert: GuardGateRefreshTokenReuse
+        # Một refresh token đã rotate bị dùng lại: dấu hiệu token bị đánh cắp (family đã bị thu hồi tự động)
+        expr: sum(increase(guardgate_auth_refresh_reuse_total[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Refresh token reuse detected
+          description: A rotated refresh token was presented again; the whole token family was revoked. Investigate the user in the AUDIT log.
+
+  - name: guardgate-availability
+    rules:
+      - alert: GuardGateHigh5xxRatio
+        expr: |
+          sum by (application) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            / sum by (application) (rate(http_server_requests_seconds_count[5m]))
+          > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 5% of responses are 5xx
+          description: Server errors above 5% for 5 minutes.
+
+      - alert: GuardGateTargetDown
+        expr: up{job="guardgate"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: A GuardGate service is not being scraped
+          description: Prometheus cannot reach the management port of a service.

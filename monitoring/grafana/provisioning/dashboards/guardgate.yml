@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: guardgate
+    folder: GuardGate
+    type: file
+    # Dashboard là code (review qua git); chỉnh trên UI sẽ không được lưu đè lên file
+    allowUiUpdates: false
+    disableDeletion: true
+    options:
+      path: /etc/grafana/dashboards
