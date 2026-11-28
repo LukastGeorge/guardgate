@@ -15,6 +15,7 @@ guardgate/
 ├── infra/postgres/init/     # Script tạo DB + user riêng cho auth-service
 ├── charts/guardgate/        # Helm chart (PSA restricted, NetworkPolicy, Secret theo component)
 ├── scripts/k8s/             # up.sh / down.sh (k3d), create-secrets.sh
+├── monitoring/              # Prometheus (config, alert rule + unit test), Grafana (provisioning, dashboard)
 ├── docker-compose.yml       # Postgres + Redis cho môi trường local
 └── .env.example             # Mẫu biến môi trường (copy thành .env)
 ```
@@ -116,8 +117,9 @@ flowchart LR
 | Secret + cấu hình | Trivy fs (offline) | HIGH/CRITICAL có bản vá (dependency bắc cầu được kiểm ở bước image) |
 | Image | `verify-image.sh` + Trivy image | chạy root, có secret/source, thiếu healthcheck; CVE HIGH/CRITICAL (quét lại đúng digest được publish, trước khi ký) |
 | Chuỗi cung ứng pipeline | pin-check, actionlint | action không pin theo SHA, workflow lỗi |
+| Giám sát | promtool check + `promtool test rules`, `monitoring-config.test.sh` | config/rule sai, alert không bắn đúng, dashboard dùng metric không tồn tại |
 | Helm chart | helm lint, kubeconform `-strict`, `helm-policy.test.sh`, Trivy config | schema sai, container thiếu hardening, Secret trong manifest hoặc sai pod, thiếu NetworkPolicy, misconfig HIGH/CRITICAL |
-| Staging | cosign verify, smoke test, `k8s-netpol.test.sh` | image chưa ký hoặc khác digest, lớp bảo vệ nào đó hỏng trên cluster thật |
+| Staging | cosign verify, smoke test, `k8s-netpol.test.sh`, `monitoring-runtime.test.sh` | image chưa ký hoặc khác digest, lớp bảo vệ nào đó hỏng trên cluster thật, target giám sát down |
 | DAST | OWASP ZAP baseline | alert High, **hoặc** thiếu report |
 
 Kết quả Semgrep và Trivy fs được đẩy lên tab **Security → Code scanning** (SARIF).
@@ -194,6 +196,62 @@ luật bảo mật bằng jq. CI còn chạy thêm `trivy config`.
 
 **Production:** thay Postgres/Redis trong chart bằng dịch vụ managed (D17), và quản lý Secret bằng External Secrets hoặc
 Sealed Secrets thay cho `create-secrets.sh`.
+
+## Giám sát (Prometheus + Grafana)
+
+```mermaid
+flowchart LR
+    subgraph apps[Service: cổng app 808x · cổng quản trị 908x]
+      gw[gateway<br/>:9080]
+      auth[auth-service<br/>:9081]
+      demo[demo-service<br/>:9082]
+    end
+    prom[(Prometheus<br/>alert rules)] -->|scrape /actuator/prometheus| gw & auth & demo
+    graf[Grafana<br/>dashboard dựng sẵn] --> prom
+    you((bạn)) -.127.0.0.1 / port-forward.-> graf & prom
+```
+
+- **Metrics không bao giờ lộ ra ngoài (D19):** actuator chạy trên một cổng quản trị riêng, bằng cổng app + 1000. Cổng này
+  không đi qua gateway hay Ingress, compose không publish nó, và NetworkPolicy chỉ cho Prometheus gọi vào. Vì vậy Prometheus
+  scrape không cần token. Cổng app chỉ còn `/livez` và `/readyz` cho probe.
+- **Metric bảo mật:**
+  - `guardgate_auth_login_failures_total{reason}`: `bad_credentials`, `unknown_account`, `locked`, `disabled`
+  - `guardgate_auth_accounts_locked_total`
+  - `guardgate_auth_refresh_reuse_total`
+  - `guardgate_gateway_blocked_requests_total{reason}`: `rate_limit_ip`, `rate_limit_auth_ip`, `rate_limit_user`,
+    `unauthenticated`, `forbidden`, `body_too_large`
+
+  Mọi counter có sẵn với giá trị 0 ngay khi khởi động, nên sự kiện đầu tiên không bị bỏ sót. **Label không bao giờ chứa
+  email, IP hay user id (D24)**; những chi tiết đó nằm trong audit log, nơi có kiểm soát truy cập.
+- **Alert (D23, không dùng Alertmanager):**
+
+  | Alert | Điều kiện | Mức |
+  |---|---|---|
+  | `GuardGateLoginFailureSpike` | > 20 lần đăng nhập thất bại/phút, kéo dài 1 phút | warning |
+  | `GuardGateRefreshTokenReuse` | có bất kỳ lần dùng lại refresh token nào | critical |
+  | `GuardGateHigh5xxRatio` | > 5% response là 5xx, kéo dài 5 phút | warning |
+  | `GuardGateTargetDown` | Prometheus không scrape được một service | critical |
+
+  Mỗi rule có unit test riêng, chạy bằng `promtool test rules`.
+- **Dashboard `GuardGate — Security overview`:** request bị chặn theo lý do, đăng nhập thất bại, tài khoản bị khoá,
+  refresh token bị dùng lại, 4xx/5xx, latency p95.
+
+**Chạy với compose** (cần `GRAFANA_ADMIN_PASSWORD` trong `.env`):
+
+```bash
+docker compose --profile monitoring up -d --build --wait
+bash scripts/smoke-test.sh                       # tạo chút dữ liệu
+bash scripts/tests/monitoring-runtime.test.sh    # target up, rule đã nạp, metric có thật, Grafana chặn anonymous
+# Prometheus: http://127.0.0.1:9090   ·   Grafana: http://127.0.0.1:3000 (admin / GRAFANA_ADMIN_PASSWORD)
+```
+
+**Chạy trên k3d:** `GG_MONITORING=1 bash scripts/k8s/up.sh`, sau đó
+`kubectl -n guardgate port-forward svc/grafana 3000:3000`. Prometheus chỉ scrape theo DNS tĩnh, nên không có
+RBAC và không có token ServiceAccount. Grafana không có Ingress.
+
+**Kiểm tra tĩnh:** `bash scripts/tests/monitoring-config.test.sh` chạy `promtool check config/rules`, `promtool test rules`,
+và kiểm tra dashboard chỉ dùng metric có thật. Cấu hình nằm ở `monitoring/`; chart dùng một bản sao y hệt, và
+`helm-policy.test.sh` sẽ fail nếu hai bản lệch nhau.
 
 ## Auth Service API
 

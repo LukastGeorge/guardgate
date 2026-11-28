@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Trạng thái: ĐÃ DUYỆT 2026-11-28** (D19 cổng quản trị riêng, D22 compose + chart tối giản, D23, D24).
+> **Trạng thái: ✅ HOÀN THÀNH 2026-11-28** (đã duyệt cùng ngày; D19 cổng quản trị riêng, D22 compose + chart tối giản, D23, D24).
 
 **Goal:** Mỗi service xuất metric Prometheus trên một cổng quản trị không lộ ra ngoài. Có thêm metric nghiệp vụ về các sự kiện bảo mật (đăng nhập thất bại, khoá tài khoản, refresh reuse, request bị gateway chặn). Prometheus thu thập và cảnh báo, Grafana hiển thị dashboard dựng sẵn. Chạy được ở cả compose và k3d.
 
@@ -176,8 +176,9 @@
 
 ### Task 6: Tài liệu
 
-- [ ] README:
-  - mục "Giám sát": sơ đồ scrape, cách bật (compose profile / `GG_MONITORING=1`), danh sách metric và alert, ảnh chụp dashboard (`docs/images/grafana-security.png`)
+- [x] README:
+  - mục "Giám sát": sơ đồ scrape, cách bật (compose profile / `GG_MONITORING=1`), danh sách metric và alert
+  - *as-built:* chưa có ảnh chụp dashboard; muốn chụp tự động cần cài Grafana image renderer, để lại cho GĐ7
   - bảng OWASP: A09 → GĐ6 ✅
 - [ ] Spec: GĐ6 → as-built, D19/D22/D23/D24 → ✅. Merge vào main (hỏi user) → run trên main xanh.
 - [ ] Commit: `docs: monitoring guide`

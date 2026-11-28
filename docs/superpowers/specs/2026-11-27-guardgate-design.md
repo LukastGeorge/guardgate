@@ -342,7 +342,7 @@ flowchart TB
     classDef np stroke-dasharray: 5 5
 ```
 
-### Giai đoạn 6: Giám sát 🔨 Đang làm (plan đã duyệt 2026-11-28)
+### Giai đoạn 6: Giám sát ✅ Hoàn thành (2026-11-28)
 - `micrometer-registry-prometheus`; metrics ở cổng quản trị (D19).
 - Metric nghiệp vụ: `guardgate_gateway_blocked_requests_total{reason}`, `guardgate_auth_login_failures_total{reason}` (reason ∈ `bad_credentials`, `unknown_account`, `locked`, `disabled`), `guardgate_auth_accounts_locked_total`, `guardgate_auth_refresh_reuse_total`.
 - Prometheus + Grafana trong docker-compose (profile `monitoring`); trên K8s cài kube-prometheus-stack (tuỳ chọn).
@@ -351,6 +351,18 @@ flowchart TB
 - Gateway bổ sung lý do chặn: `unauthenticated` (thiếu/sai/bị thu hồi token), `forbidden`, `body_too_large` (ngoài 3 lý do rate limit đã có).
 - Grafana: không cho anonymous, mật khẩu admin lấy từ Secret/`.env`, chỉ bind `127.0.0.1`; image Prometheus/Grafana pin theo digest; container chạy non-root, root FS chỉ đọc.
 - **Nghiệm thu:** `promtool check config` + `promtool test rules` xanh; mọi biểu thức trong dashboard chỉ dùng metric có thật; mọi target `up == 1` ở compose và k3d; sau smoke test, `guardgate_auth_login_failures_total` và `guardgate_gateway_blocked_requests_total` tăng; từ ngoài (gateway/Ingress) gọi `/actuator/prometheus` → 404.
+- **Thực tế (as-built):**
+  - Chain bảo mật riêng cho cổng quản trị, khớp theo cổng cục bộ so với `local.management.port`. Cách này tường minh hơn
+    `EndpointRequest`, và endpoint không được mở trả 404 thay vì 401.
+  - `@SpringBootTest` mặc định tắt exporter metric, nên các IT phải thêm `@AutoConfigureObservability`.
+  - Cảnh báo login dùng `rate(...[2m]) * 60`: range của Prometheus 3 mở bên trái, cửa sổ 1m không đủ mẫu.
+    `promtool test rules` đã bắt được lỗi này.
+  - Một `prometheus.yml` duy nhất (target tĩnh theo DNS Service) dùng cho cả compose lẫn K8s.
+  - `guardgate-grafana` chỉ được tạo khi có mật khẩu, vì Secret rỗng sẽ khiến Grafana dùng `admin/admin`.
+    Grafana không có Ingress và không gọi ra Internet (tắt cả preinstall plugin lẫn kiểm tra cập nhật).
+  - Không có token thì `/actuator/prometheus` qua gateway trả 401 (cổng app deny-by-default), có token thì 404 vì không có
+    route. Cả hai trường hợp đều không trả dữ liệu metric.
+  - Đã kiểm chứng trên k3d với 7 pod (0 restart, 0 vi phạm PSA): NetworkPolicy 42/42, giám sát runtime 15/15.
 
 ### Giai đoạn 7: README & tài liệu 🟡 Chờ duyệt
 README hoàn chỉnh: sơ đồ (tái sử dụng mục 2–3), hướng dẫn chạy (compose, k3d), mô tả pipeline, **bảng OWASP Top 10 (2021)** ánh xạ tới file/test cụ thể (bản nháp ở mục 7), các hạn chế đã biết.
@@ -367,7 +379,7 @@ README hoàn chỉnh: sơ đồ (tái sử dụng mục 2–3), hướng dẫn c
 | A06 Vulnerable Components | Trivy, Dependabot, enforcer dependencyConvergence | CI (GĐ4), `pom.xml` |
 | A07 Identification & Auth Failures | Thông báo lỗi chung, chống timing attack, policy mật khẩu NIST, thu hồi token | `AuthService`, `AccessTokenDenylist` |
 | A08 Software & Data Integrity | Không tự liên kết OAuth2 (chống pre-account takeover), pin action theo SHA, cosign | `OAuth2AccountService`, CI (GĐ4) |
-| A09 Logging & Monitoring Failures | Audit log, log AUDIT tách riêng, metrics + alert | `AuditService`, GĐ6 |
+| A09 Logging & Monitoring Failures | Audit log, log AUDIT tách riêng; metric bảo mật không chứa dữ liệu cá nhân, alert brute force / refresh reuse / 5xx có unit test | `AuditService`, `AuthMetrics`, `BlockedRequestMetrics`, `monitoring/prometheus/rules` (GĐ6) |
 | A10 SSRF | Gateway chỉ route tới URI cố định từ cấu hình; JWKS URI cố định | gateway config (GĐ3) |
 
 ## 8. Câu hỏi cần bàn trước khi code giai đoạn 3
