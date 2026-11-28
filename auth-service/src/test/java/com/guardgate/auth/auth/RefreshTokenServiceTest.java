@@ -1,5 +1,7 @@
 package com.guardgate.auth.auth;
 
+import com.guardgate.auth.audit.AuthMetrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -50,7 +52,7 @@ class RefreshTokenServiceTest {
     void setUp() {
         JwtProperties properties = new JwtProperties("issuer", "audience", "unused", Duration.ofMinutes(15),
                 Duration.ofDays(7));
-        service = new RefreshTokenService(repository, audit, properties, clock);
+        service = new RefreshTokenService(repository, audit, new AuthMetrics(new SimpleMeterRegistry()), properties, clock);
         user = User.local("alice@example.com", "{bcrypt}hash", Role.USER);
         ReflectionTestUtils.setField(user, "id", UUID.randomUUID());
     }

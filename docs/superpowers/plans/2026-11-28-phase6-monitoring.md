@@ -88,16 +88,16 @@
   - `enum LoginFailureReason { BAD_CREDENTIALS, UNKNOWN_ACCOUNT, LOCKED, DISABLED }`, mỗi giá trị có `tag()` trả về dạng snake_case.
   - `AuthMetrics(MeterRegistry)` với các method `void loginFailure(LoginFailureReason)`, `void accountLocked()`, `void refreshReuse()`. Constructor đăng ký sẵn mọi counter.
 
-- [ ] **Step 1: `AuthMetricsTest`** (dùng `SimpleMeterRegistry`):
+- [x] **Step 1: `AuthMetricsTest`** (dùng `SimpleMeterRegistry`):
   - `allCountersExistAtZero`: 4 counter `guardgate.auth.login.failures` (mỗi reason một counter) + `guardgate.auth.accounts.locked` + `guardgate.auth.refresh.reuse`, tất cả có `count() == 0.0`.
   - `loginFailureIncrementsOnlyItsReason`.
-- [ ] **Step 2: `AuthMetricsIT`** (Testcontainers, gọi qua HTTP):
+- [x] **Step 2: `AuthMetricsIT`** (Testcontainers, gọi qua HTTP):
   - Sai mật khẩu → `bad_credentials` +1.
   - Email lạ → `unknown_account` +1.
   - Sai đủ 5 lần → `accounts_locked` +1, lần đăng nhập sau đó → `locked` +1.
   - Dùng lại refresh token cũ → `refresh_reuse` +1.
   - `noPersonalDataInLabels`: output của `/actuator/prometheus` không có label key nào khớp `(?i)email|user|ip|token|sub`, và không chứa email hay `X-Forwarded-For` của request vừa gửi.
-- [ ] **Step 3: Chạy** → FAIL. **Step 4: Cài đặt** (gọi metrics ngay cạnh từng `audit.record(LOGIN_FAILURE/ACCOUNT_LOCKED/REFRESH_TOKEN_REUSE_DETECTED)` hiện có) → PASS.
+- [x] **Step 3: Chạy** → FAIL. **Step 4: Cài đặt** (gọi metrics ngay cạnh từng `audit.record(LOGIN_FAILURE/ACCOUNT_LOCKED/REFRESH_TOKEN_REUSE_DETECTED)` hiện có) → PASS.
 - [ ] **Step 5: Commit:** `feat(metrics): auth security counters (login failures, lockouts, refresh reuse)`
 
 ### Task 3: Lý do chặn bổ sung ở gateway
