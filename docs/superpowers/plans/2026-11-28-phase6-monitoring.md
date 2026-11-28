@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Trạng thái: 🟡 CHỜ DUYỆT** (D19, D22, D23, D24).
+> **Trạng thái: ĐÃ DUYỆT 2026-11-28** (D19 cổng quản trị riêng, D22 compose + chart tối giản, D23, D24).
 
 **Goal:** Mỗi service xuất metric Prometheus trên một cổng quản trị không lộ ra ngoài. Có thêm metric nghiệp vụ về các sự kiện bảo mật (đăng nhập thất bại, khoá tài khoản, refresh reuse, request bị gateway chặn). Prometheus thu thập và cảnh báo, Grafana hiển thị dashboard dựng sẵn. Chạy được ở cả compose và k3d.
 

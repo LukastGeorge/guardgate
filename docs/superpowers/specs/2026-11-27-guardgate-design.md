@@ -134,7 +134,7 @@ sequenceDiagram
 
 ## 4. Quyết định thiết kế
 
-Trạng thái: ✅ đã chốt (D5–D13 duyệt 2026-11-27; D14, D15, D18, D16, D17, D20, D21 duyệt 2026-11-28) · 🟡 **đề xuất, cần bàn**.
+Trạng thái: ✅ đã chốt (D5–D13 duyệt 2026-11-27; D14, D15, D18, D16, D17, D20, D21, D19, D22–D24 duyệt 2026-11-28) · 🟡 **đề xuất, cần bàn**.
 
 | # | Quyết định | Lý do / Đánh đổi | |
 |---|---|---|---|
@@ -158,10 +158,10 @@ Trạng thái: ✅ đã chốt (D5–D13 duyệt 2026-11-27; D14, D15, D18, D16,
 | D20 | Ingress: **Traefik** có sẵn của k3s; Ingress chỉ trỏ tới gateway | ingress-nginx đã bị retire (2026) nên không chọn; Traefik đi kèm k3s, không phải cài thêm | ✅ |
 | D21 | Secret K8s: **mỗi component một Secret** (auth, gateway, postgres-admin, redis), sinh từ `.env` bằng script, chart chỉ tham chiếu `existingSecret` | Bài học GĐ4 (env_file): gateway không được mount khoá ký JWT; secret không bao giờ nằm trong values.yaml hay git | ✅ |
 | D18 | Supply chain bổ sung: pin GitHub Actions theo SHA, Dependabot, SBOM CycloneDX, ký image bằng cosign (keyless) | Xu hướng SLSA; cosign và SBOM là tuỳ chọn, có thể bỏ nếu muốn gọn | ✅ |
-| D19 | Metrics: actuator chuyển sang **cổng quản trị riêng** = cổng app + 1000 (gateway 9080, auth 9081, demo 9082), chỉ mở `health,info,prometheus`; `/actuator/prometheus` không cần token nhưng **chỉ Prometheus tới được** (không route qua gateway/Ingress, compose không publish, NetworkPolicy). Probe chuyển sang `/livez` `/readyz` trên cổng app (`probes.add-additional-paths`) | Không lộ metrics ra Internet; kubelet kiểm tra đúng cổng đang phục vụ traffic; không phải quản lý thêm credential cho Prometheus | 🟡 |
-| D22 | Stack giám sát: Prometheus + Grafana trong compose (profile `monitoring`) **và** bản tối giản trong chart (`monitoring.enabled`), cùng một bộ file cấu hình. Prometheus dùng **static target theo DNS Service** (không dùng kubernetes_sd) | Chạy được ở cả hai môi trường; không cần RBAC/token ServiceAccount cho Prometheus (giữ `automountServiceAccountToken: false`); kube-prometheus-stack quá nặng cho k3d và mở rộng bề mặt supply chain | 🟡 |
-| D23 | Cảnh báo: alert rule trong Prometheus, **không có Alertmanager** (xem ở tab Alerts của Prometheus/Grafana); rule được unit test bằng `promtool test rules` | Đủ để chứng minh phát hiện sự cố trong portfolio; test được rule như code | 🟡 |
-| D24 | Nhãn metric: **cấm** đưa email, user id, IP, token vào label; `reason` chỉ lấy từ tập giá trị cố định; mọi counter được đăng ký sẵn với giá trị 0 lúc khởi động | Quyền riêng tư (metrics không có kiểm soát truy cập như audit log) + tránh bùng nổ cardinality; counter có từ đầu thì `rate()`/`increase()` không bỏ sót sự kiện đầu tiên | 🟡 |
+| D19 | Metrics: actuator chuyển sang **cổng quản trị riêng** = cổng app + 1000 (gateway 9080, auth 9081, demo 9082), chỉ mở `health,info,prometheus`; `/actuator/prometheus` không cần token nhưng **chỉ Prometheus tới được** (không route qua gateway/Ingress, compose không publish, NetworkPolicy). Probe chuyển sang `/livez` `/readyz` trên cổng app (`probes.add-additional-paths`) | Không lộ metrics ra Internet; kubelet kiểm tra đúng cổng đang phục vụ traffic; không phải quản lý thêm credential cho Prometheus | ✅ |
+| D22 | Stack giám sát: Prometheus + Grafana trong compose (profile `monitoring`) **và** bản tối giản trong chart (`monitoring.enabled`), cùng một bộ file cấu hình. Prometheus dùng **static target theo DNS Service** (không dùng kubernetes_sd) | Chạy được ở cả hai môi trường; không cần RBAC/token ServiceAccount cho Prometheus (giữ `automountServiceAccountToken: false`); kube-prometheus-stack quá nặng cho k3d và mở rộng bề mặt supply chain | ✅ |
+| D23 | Cảnh báo: alert rule trong Prometheus, **không có Alertmanager** (xem ở tab Alerts của Prometheus/Grafana); rule được unit test bằng `promtool test rules` | Đủ để chứng minh phát hiện sự cố trong portfolio; test được rule như code | ✅ |
+| D24 | Nhãn metric: **cấm** đưa email, user id, IP, token vào label; `reason` chỉ lấy từ tập giá trị cố định; mọi counter được đăng ký sẵn với giá trị 0 lúc khởi động | Quyền riêng tư (metrics không có kiểm soát truy cập như audit log) + tránh bùng nổ cardinality; counter có từ đầu thì `rate()`/`increase()` không bỏ sót sự kiện đầu tiên | ✅ |
 
 ## 5. Yêu cầu chung (áp dụng mọi giai đoạn)
 
@@ -342,7 +342,7 @@ flowchart TB
     classDef np stroke-dasharray: 5 5
 ```
 
-### Giai đoạn 6: Giám sát 🟡 Chờ duyệt
+### Giai đoạn 6: Giám sát 🔨 Đang làm (plan đã duyệt 2026-11-28)
 - `micrometer-registry-prometheus`; metrics ở cổng quản trị (D19).
 - Metric nghiệp vụ: `guardgate_gateway_blocked_requests_total{reason}`, `guardgate_auth_login_failures_total{reason}` (reason ∈ `bad_credentials`, `unknown_account`, `locked`, `disabled`), `guardgate_auth_accounts_locked_total`, `guardgate_auth_refresh_reuse_total`.
 - Prometheus + Grafana trong docker-compose (profile `monitoring`); trên K8s cài kube-prometheus-stack (tuỳ chọn).
