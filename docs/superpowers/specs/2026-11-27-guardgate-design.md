@@ -162,6 +162,9 @@ Trạng thái: ✅ đã chốt (D5–D13 duyệt 2026-11-27; D14, D15, D18, D16,
 | D22 | Stack giám sát: Prometheus + Grafana trong compose (profile `monitoring`) **và** bản tối giản trong chart (`monitoring.enabled`), cùng một bộ file cấu hình. Prometheus dùng **static target theo DNS Service** (không dùng kubernetes_sd) | Chạy được ở cả hai môi trường; không cần RBAC/token ServiceAccount cho Prometheus (giữ `automountServiceAccountToken: false`); kube-prometheus-stack quá nặng cho k3d và mở rộng bề mặt supply chain | ✅ |
 | D23 | Cảnh báo: alert rule trong Prometheus, **không có Alertmanager** (xem ở tab Alerts của Prometheus/Grafana); rule được unit test bằng `promtool test rules` | Đủ để chứng minh phát hiện sự cố trong portfolio; test được rule như code | ✅ |
 | D24 | Nhãn metric: **cấm** đưa email, user id, IP, token vào label; `reason` chỉ lấy từ tập giá trị cố định; mọi counter được đăng ký sẵn với giá trị 0 lúc khởi động | Quyền riêng tư (metrics không có kiểm soát truy cập như audit log) + tránh bùng nổ cardinality; counter có từ đầu thì `rate()`/`increase()` không bỏ sót sự kiện đầu tiên | ✅ |
+| D25 | README và SECURITY.md viết bằng **tiếng Anh**; spec, plan và comment trong code giữ tiếng Việt | Người đọc README là nhà tuyển dụng/reviewer quốc tế; tài liệu thiết kế nội bộ không đổi | ✅ |
+| D26 | Ảnh dashboard chụp bằng **Playwright trong container pin digest** (`scripts/docs/screenshot-grafana.sh`) | Tái tạo được bất cứ lúc nào; không cài Grafana image renderer vào stack | ✅ |
+| D27 | Các minor đã hoãn **chỉ ghi vào mục "Known limitations"** của README, không sửa trong GĐ7 | GĐ7 chỉ làm tài liệu; sửa ở một giai đoạn hardening riêng nếu cần | ✅ |
 
 ## 5. Yêu cầu chung (áp dụng mọi giai đoạn)
 
@@ -364,23 +367,22 @@ flowchart TB
     route. Cả hai trường hợp đều không trả dữ liệu metric.
   - Đã kiểm chứng trên k3d với 7 pod (0 restart, 0 vi phạm PSA): NetworkPolicy 42/42, giám sát runtime 15/15.
 
-### Giai đoạn 7: README & tài liệu 🟡 Chờ duyệt
+### Giai đoạn 7: README & tài liệu ✅ Hoàn thành (2026-11-29)
 README hoàn chỉnh: sơ đồ (tái sử dụng mục 2–3), hướng dẫn chạy (compose, k3d), mô tả pipeline, **bảng OWASP Top 10 (2021)** ánh xạ tới file/test cụ thể (bản nháp ở mục 7), các hạn chế đã biết.
+- **Thực tế (as-built):**
+  - README và SECURITY.md viết bằng tiếng Anh (D25). Bảng OWASP nằm trong README, mỗi dòng trỏ tới test có thật.
+  - `scripts/tests/docs.test.sh` chạy trong CI: đường dẫn, tên file, test và `Class#method` được nhắc tới phải tồn tại;
+    đủ A01–A10; cổng khớp `values.yaml`; chỉ dùng email ví dụ. Mọi luật đã được thử ngược. Phép thử ngược bắt được
+    một lỗi thật: `` biến thành ký tự backspace khi sửa file bằng Python, khiến luật `Class#method` không bao giờ khớp.
+  - Phần "Quick start" được chạy lại từ đầu trên compose (project riêng, `.env` tạm) và trên một cluster k3d mới.
+  - Ảnh dashboard (D26): Playwright trong container pin digest, gói Python cài bằng `--require-hashes`.
+    Phải chụp theo viewport, vì `full_page` làm Grafana vẽ lại panel đúng lúc chụp. Panel stat làm tròn về số nguyên.
 
-## 7. Bản nháp ánh xạ OWASP Top 10 (2021)
+## 7. Ánh xạ OWASP Top 10 (2021)
 
-| OWASP | Biện pháp | Ở đâu |
-|---|---|---|
-| A01 Broken Access Control | Deny-by-default, RBAC theo URL + `@PreAuthorize`, lấy user từ `sub` (chống IDOR), chống mass assignment | auth `SecurityConfig`, `AdminController`, `UserController`; gateway (GĐ3) |
-| A02 Cryptographic Failures | BCrypt(12), RS256 ≥ 2048 bit, refresh token lưu SHA-256, SCRAM-SHA-256 cho Postgres, HSTS | `CoreConfig`, `RsaKeyLoader`, `RefreshTokenService`, compose |
-| A03 Injection | JPA tham số hoá, Bean Validation, chống log injection, psql `:'var'` | `AuditService.sanitize`, `01-create-auth-db.sh` |
-| A04 Insecure Design | Lockout, rotation + reuse detection, rate limit, threat model trong file này | `LoginAttemptService`, gateway (GĐ3) |
-| A05 Security Misconfiguration | Không trả stack trace, Actuator tối thiểu, security headers, container non-root | `application.yml`, `GlobalExceptionHandler`, Dockerfile (GĐ4), Helm (GĐ5) |
-| A06 Vulnerable Components | Trivy, Dependabot, enforcer dependencyConvergence | CI (GĐ4), `pom.xml` |
-| A07 Identification & Auth Failures | Thông báo lỗi chung, chống timing attack, policy mật khẩu NIST, thu hồi token | `AuthService`, `AccessTokenDenylist` |
-| A08 Software & Data Integrity | Không tự liên kết OAuth2 (chống pre-account takeover), pin action theo SHA, cosign | `OAuth2AccountService`, CI (GĐ4) |
-| A09 Logging & Monitoring Failures | Audit log, log AUDIT tách riêng; metric bảo mật không chứa dữ liệu cá nhân, alert brute force / refresh reuse / 5xx có unit test | `AuditService`, `AuthMetrics`, `BlockedRequestMetrics`, `monitoring/prometheus/rules` (GĐ6) |
-| A10 SSRF | Gateway chỉ route tới URI cố định từ cấu hình; JWKS URI cố định | gateway config (GĐ3) |
+Bản chính thức nằm trong README, mục **"OWASP Top 10 (2021) mapping"** (GĐ7, viết bằng tiếng Anh theo D25). Mỗi dòng
+trỏ tới file và test cụ thể, và `scripts/tests/docs.test.sh` làm CI fail khi một file hay test được nhắc tới không còn
+tồn tại. Bản nháp trước đây ở mục này đã được thay bằng bảng đó để không có hai bản lệch nhau.
 
 ## 8. Câu hỏi cần bàn trước khi code giai đoạn 3
 

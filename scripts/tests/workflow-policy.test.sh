@@ -62,6 +62,9 @@ check "deploy pins every app by the verified digest" 'grep -q "GG_IMAGE_DIGESTS"
 check "staging runs the runtime network policy test" 'grep -q "scripts/tests/k8s-netpol.test.sh" <<<"$staging"'
 check "staging tears the cluster down" 'grep -q "scripts/k8s/down.sh" <<<"$staging"'
 
+# ---- GĐ7: tài liệu khớp với code ----
+check "pin-check keeps README/SECURITY.md consistent with the code" 'grep -q "scripts/tests/docs.test.sh" <<<"$(job pin-check)"'
+
 # ---- GĐ6: giám sát ----
 check "helm job validates prometheus config, rules and dashboard" 'grep -q "scripts/tests/monitoring-config.test.sh" <<<"$helm_job"'
 check "staging deploys with monitoring enabled" 'grep -q "GG_MONITORING=1" <<<"$staging"'
