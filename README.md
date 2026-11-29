@@ -337,7 +337,12 @@ audit log, which has access control.
 | `GuardGateTargetDown` | a service cannot be scraped | critical |
 
 The provisioned dashboard **GuardGate — Security overview** shows blocked requests by reason, failed logins,
-lockouts, refresh-token reuse, 4xx and 5xx rates and p95 latency.
+lockouts, refresh-token reuse, 4xx and 5xx rates and p95 latency:
+
+![GuardGate security dashboard in Grafana after a few smoke-test runs: blocked requests by reason, failed logins, three locked accounts, 4xx and 5xx rates and p95 latency](docs/images/grafana-security.png)
+
+The screenshot is reproducible: `bash scripts/docs/screenshot-grafana.sh` runs Playwright in a digest-pinned container
+(the Python package is installed with `--require-hashes` from `scripts/docs/requirements-screenshot.txt`).
 
 ```bash
 docker compose --profile monitoring up -d --build --wait
@@ -381,6 +386,9 @@ This is a portfolio project. These are known and deliberate:
   `emptyDir`. Production should use managed Postgres and Redis and an external secrets manager (External Secrets or
   Sealed Secrets) instead of `create-secrets.sh`.
 - **No Alertmanager:** alerts are visible in Prometheus and Grafana but are not sent anywhere.
+- **Probe traffic in HTTP metrics:** `/readyz` answers 503 while a pod starts, and those responses are counted in
+  `http_server_requests`. A short startup cannot trigger `GuardGateHigh5xxRatio` (it needs 5 minutes above 5%), but
+  probes could be excluded from the metric.
 - **Client IP on local k3d:** the k3d load balancer rewrites the source address, so all local clients share one rate
   limit bucket. A production ingress would need `externalTrafficPolicy: Local` or the PROXY protocol.
 - **Local Kubernetes is plain HTTP:** the chart supports a TLS Secret (`ingress.tlsSecretName`) but k3d runs without

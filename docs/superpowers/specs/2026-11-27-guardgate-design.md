@@ -367,8 +367,16 @@ flowchart TB
     route. Cả hai trường hợp đều không trả dữ liệu metric.
   - Đã kiểm chứng trên k3d với 7 pod (0 restart, 0 vi phạm PSA): NetworkPolicy 42/42, giám sát runtime 15/15.
 
-### Giai đoạn 7: README & tài liệu 🔨 Đang làm (plan đã duyệt 2026-11-29)
+### Giai đoạn 7: README & tài liệu ✅ Hoàn thành (2026-11-29)
 README hoàn chỉnh: sơ đồ (tái sử dụng mục 2–3), hướng dẫn chạy (compose, k3d), mô tả pipeline, **bảng OWASP Top 10 (2021)** ánh xạ tới file/test cụ thể (bản nháp ở mục 7), các hạn chế đã biết.
+- **Thực tế (as-built):**
+  - README và SECURITY.md viết bằng tiếng Anh (D25). Bảng OWASP nằm trong README, mỗi dòng trỏ tới test có thật.
+  - `scripts/tests/docs.test.sh` chạy trong CI: đường dẫn, tên file, test và `Class#method` được nhắc tới phải tồn tại;
+    đủ A01–A10; cổng khớp `values.yaml`; chỉ dùng email ví dụ. Mọi luật đã được thử ngược. Phép thử ngược bắt được
+    một lỗi thật: `` biến thành ký tự backspace khi sửa file bằng Python, khiến luật `Class#method` không bao giờ khớp.
+  - Phần "Quick start" được chạy lại từ đầu trên compose (project riêng, `.env` tạm) và trên một cluster k3d mới.
+  - Ảnh dashboard (D26): Playwright trong container pin digest, gói Python cài bằng `--require-hashes`.
+    Phải chụp theo viewport, vì `full_page` làm Grafana vẽ lại panel đúng lúc chụp. Panel stat làm tròn về số nguyên.
 
 ## 7. Ánh xạ OWASP Top 10 (2021)
 
