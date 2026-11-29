@@ -162,6 +162,9 @@ Trạng thái: ✅ đã chốt (D5–D13 duyệt 2026-11-27; D14, D15, D18, D16,
 | D22 | Stack giám sát: Prometheus + Grafana trong compose (profile `monitoring`) **và** bản tối giản trong chart (`monitoring.enabled`), cùng một bộ file cấu hình. Prometheus dùng **static target theo DNS Service** (không dùng kubernetes_sd) | Chạy được ở cả hai môi trường; không cần RBAC/token ServiceAccount cho Prometheus (giữ `automountServiceAccountToken: false`); kube-prometheus-stack quá nặng cho k3d và mở rộng bề mặt supply chain | ✅ |
 | D23 | Cảnh báo: alert rule trong Prometheus, **không có Alertmanager** (xem ở tab Alerts của Prometheus/Grafana); rule được unit test bằng `promtool test rules` | Đủ để chứng minh phát hiện sự cố trong portfolio; test được rule như code | ✅ |
 | D24 | Nhãn metric: **cấm** đưa email, user id, IP, token vào label; `reason` chỉ lấy từ tập giá trị cố định; mọi counter được đăng ký sẵn với giá trị 0 lúc khởi động | Quyền riêng tư (metrics không có kiểm soát truy cập như audit log) + tránh bùng nổ cardinality; counter có từ đầu thì `rate()`/`increase()` không bỏ sót sự kiện đầu tiên | ✅ |
+| D25 | README và SECURITY.md viết bằng **tiếng Anh**; spec, plan và comment trong code giữ tiếng Việt | Người đọc README là nhà tuyển dụng/reviewer quốc tế; tài liệu thiết kế nội bộ không đổi | ✅ |
+| D26 | Ảnh dashboard chụp bằng **Playwright trong container pin digest** (`scripts/docs/screenshot-grafana.sh`) | Tái tạo được bất cứ lúc nào; không cài Grafana image renderer vào stack | ✅ |
+| D27 | Các minor đã hoãn **chỉ ghi vào mục "Known limitations"** của README, không sửa trong GĐ7 | GĐ7 chỉ làm tài liệu; sửa ở một giai đoạn hardening riêng nếu cần | ✅ |
 
 ## 5. Yêu cầu chung (áp dụng mọi giai đoạn)
 
@@ -364,7 +367,7 @@ flowchart TB
     route. Cả hai trường hợp đều không trả dữ liệu metric.
   - Đã kiểm chứng trên k3d với 7 pod (0 restart, 0 vi phạm PSA): NetworkPolicy 42/42, giám sát runtime 15/15.
 
-### Giai đoạn 7: README & tài liệu 🟡 Chờ duyệt
+### Giai đoạn 7: README & tài liệu 🔨 Đang làm (plan đã duyệt 2026-11-29)
 README hoàn chỉnh: sơ đồ (tái sử dụng mục 2–3), hướng dẫn chạy (compose, k3d), mô tả pipeline, **bảng OWASP Top 10 (2021)** ánh xạ tới file/test cụ thể (bản nháp ở mục 7), các hạn chế đã biết.
 
 ## 7. Bản nháp ánh xạ OWASP Top 10 (2021)
