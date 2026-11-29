@@ -370,20 +370,11 @@ flowchart TB
 ### Giai đoạn 7: README & tài liệu 🔨 Đang làm (plan đã duyệt 2026-11-29)
 README hoàn chỉnh: sơ đồ (tái sử dụng mục 2–3), hướng dẫn chạy (compose, k3d), mô tả pipeline, **bảng OWASP Top 10 (2021)** ánh xạ tới file/test cụ thể (bản nháp ở mục 7), các hạn chế đã biết.
 
-## 7. Bản nháp ánh xạ OWASP Top 10 (2021)
+## 7. Ánh xạ OWASP Top 10 (2021)
 
-| OWASP | Biện pháp | Ở đâu |
-|---|---|---|
-| A01 Broken Access Control | Deny-by-default, RBAC theo URL + `@PreAuthorize`, lấy user từ `sub` (chống IDOR), chống mass assignment | auth `SecurityConfig`, `AdminController`, `UserController`; gateway (GĐ3) |
-| A02 Cryptographic Failures | BCrypt(12), RS256 ≥ 2048 bit, refresh token lưu SHA-256, SCRAM-SHA-256 cho Postgres, HSTS | `CoreConfig`, `RsaKeyLoader`, `RefreshTokenService`, compose |
-| A03 Injection | JPA tham số hoá, Bean Validation, chống log injection, psql `:'var'` | `AuditService.sanitize`, `01-create-auth-db.sh` |
-| A04 Insecure Design | Lockout, rotation + reuse detection, rate limit, threat model trong file này | `LoginAttemptService`, gateway (GĐ3) |
-| A05 Security Misconfiguration | Không trả stack trace, Actuator tối thiểu, security headers, container non-root | `application.yml`, `GlobalExceptionHandler`, Dockerfile (GĐ4), Helm (GĐ5) |
-| A06 Vulnerable Components | Trivy, Dependabot, enforcer dependencyConvergence | CI (GĐ4), `pom.xml` |
-| A07 Identification & Auth Failures | Thông báo lỗi chung, chống timing attack, policy mật khẩu NIST, thu hồi token | `AuthService`, `AccessTokenDenylist` |
-| A08 Software & Data Integrity | Không tự liên kết OAuth2 (chống pre-account takeover), pin action theo SHA, cosign | `OAuth2AccountService`, CI (GĐ4) |
-| A09 Logging & Monitoring Failures | Audit log, log AUDIT tách riêng; metric bảo mật không chứa dữ liệu cá nhân, alert brute force / refresh reuse / 5xx có unit test | `AuditService`, `AuthMetrics`, `BlockedRequestMetrics`, `monitoring/prometheus/rules` (GĐ6) |
-| A10 SSRF | Gateway chỉ route tới URI cố định từ cấu hình; JWKS URI cố định | gateway config (GĐ3) |
+Bản chính thức nằm trong README, mục **"OWASP Top 10 (2021) mapping"** (GĐ7, viết bằng tiếng Anh theo D25). Mỗi dòng
+trỏ tới file và test cụ thể, và `scripts/tests/docs.test.sh` làm CI fail khi một file hay test được nhắc tới không còn
+tồn tại. Bản nháp trước đây ở mục này đã được thay bằng bảng đó để không có hai bản lệch nhau.
 
 ## 8. Câu hỏi cần bàn trước khi code giai đoạn 3
 

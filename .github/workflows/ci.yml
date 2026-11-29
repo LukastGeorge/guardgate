@@ -154,6 +154,7 @@ jobs:
           bash scripts/tests/ci-staging-env.test.sh
           bash scripts/tests/workflow-policy.test.sh
           bash scripts/tests/compose-secrets.test.sh
+          bash scripts/tests/docs.test.sh
 
   helm:
     name: Helm chart gates (lint, kubeconform, policy, trivy config)
