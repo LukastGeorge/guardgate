@@ -15,14 +15,17 @@ Every security claim below is backed by a test or a CI gate: see the [OWASP Top 
   the access token's `jti` on a Redis denylist that the gateway checks **fail-closed**.
 - **Brute-force resistance.** Account lockout after 5 failures (one atomic SQL update, so it stays correct under
   concurrent requests), identical errors and timing for unknown accounts, and per-IP and per-user token-bucket rate
-  limits that a spoofed `X-Forwarded-For` cannot reset.
+  limits that a spoofed `X-Forwarded-For` cannot reset (IPv6 clients are bucketed per /64, and the gateway never
+  makes a DNS lookup for a value a client controls).
 - **Defense in depth.** The gateway verifies every JWT, and each downstream service verifies it again. Only the gateway
   is reachable from outside; in Kubernetes every other connection is denied by NetworkPolicy.
 - **Least privilege everywhere.** Non-root, read-only containers with all capabilities dropped; Pod Security
   `restricted`; one Secret per component (the internet-facing gateway never holds the JWT signing key or a database
   password); no ServiceAccount tokens mounted; no RBAC needed by any workload.
-- **Supply chain.** Every GitHub Action is pinned by commit SHA and every tool image or binary by digest or SHA-256.
-  Images are scanned, then signed with cosign (keyless) and given an SBOM attestation. Staging deploys **exactly the
+- **Supply chain.** Every GitHub Action is pinned by commit SHA, every base and tool image by digest, and every downloaded binary
+  (Maven, Helm, k3d) by SHA-256.
+  Images are scanned in a read-only job, then signed with cosign (keyless) in a separate job that runs no
+  third-party scanner, and given an SBOM attestation. Staging deploys **exactly the
   digest that was verified**.
 - **Observable attacks, private data.** Prometheus metrics count failed logins, lockouts, refresh-token reuse and
   blocked requests, with alert rules that have their own unit tests. Labels never carry an email, IP or user id, and
@@ -214,7 +217,9 @@ flowchart LR
     E[pin-check + actionlint<br/>+ gate-script tests] --> F
     E2[Helm gates<br/>lint, kubeconform, policy,<br/>trivy config, promtool] --> F
     F[images x3: build →<br/>verify-image → Trivy] --> G{main?}
-    G -- yes --> H[publish to GHCR<br/>Trivy on the pushed digest<br/>cosign sign + SBOM attest]
+    G -- yes --> H1[push to GHCR<br/>packages: write]
+    H1 -->|digest artifact| H2[scan the pushed digest<br/>Trivy + SBOM, read-only]
+    H2 -->|digest + SBOM| H[cosign sign + attest<br/>then tag latest]
     H --> I[staging on k3d + Helm:<br/>cosign verify → deploy that digest<br/>→ smoke, NetworkPolicy, monitoring]
     I --> J[OWASP ZAP baseline<br/>fails on High]
 ```
@@ -226,7 +231,7 @@ flowchart LR
 | Secrets | Gitleaks over the full git history | a leak, **or** zero commits scanned (no silent "green") |
 | Dependencies | Trivy fs (offline) and Trivy image | fixable HIGH or CRITICAL CVE |
 | Images | `scripts/verify-image.sh` | runs as root, contains secrets, source or build tools, no healthcheck on `/readyz` |
-| Pipeline supply chain | pin-check, actionlint, `workflow-policy.test.sh` | an action not pinned by SHA; scan after sign; deploy by tag |
+| Pipeline supply chain | pin-check, actionlint, `workflow-policy.test.sh`, `dockerfile-policy.test.sh` | an action not pinned by SHA; a base image not pinned by digest; a secret pattern that misses nested files; a scanner in a job that can push or sign; scan after sign; deploy by tag |
 | Helm chart | helm lint, kubeconform `-strict`, `helm-policy.test.sh`, Trivy config | missing hardening, a Secret in the manifests or on the wrong pod, missing NetworkPolicy, any RBAC |
 | Monitoring | `promtool check` and `promtool test rules`, `monitoring-config.test.sh` | invalid config, an alert that does not fire as specified, a dashboard metric that does not exist |
 | Docs | `docs.test.sh` | a path or test mentioned in this README or SECURITY.md does not exist |
@@ -365,13 +370,13 @@ file or test named here stops existing.
 | A01 Broken Access Control | Deny by default at the gateway and in every service; role checks per route and per method; user identity taken from the token's `sub` (no IDOR); role in the registration payload ignored; path tricks normalised; NetworkPolicy deny-all | `SecurityConfig.java` (all three services), `UserController.java`, `networkpolicy.yaml` | `AuthFlowIT#registerIgnoresRoleInPayload`, `GatewayRoutingSecurityIT#pathTricksDoNotBypassAdminRule`, `DemoControllerSecurityTest`, `k8s-netpol.test.sh` |
 | A02 Cryptographic Failures | RS256 with keys of at least 2048 bits; only public key material in JWKS; refresh tokens stored as SHA-256; BCrypt (cost 12) with a 72-byte limit; SCRAM-SHA-256 for Postgres; secrets never in images, manifests or logs | `RsaKeyLoader.java`, `RefreshTokenService.java`, `MaxUtf8Bytes.java`, `create-secrets.sh` | `RsaKeyLoaderTest`, `AuthFlowIT#jwksExposesOnlyPublicKeyMaterial`, `RefreshTokenServiceTest`, `MaxUtf8BytesValidatorTest`, `create-secrets.test.sh` |
 | A03 Injection | Parameterised JPA queries; Bean Validation on every input; log-injection sanitising in the audit log; psql variables in the init script; errors never echo input | `AuditService.java`, `GlobalExceptionHandler.java`, `01-create-auth-db.sh` | `AuditServiceTest#sanitizeNeutralisesLogInjection`, `AuthFlowIT#invalidInputReturnsProblemDetailWithoutEchoingValues`, `AuthFlowIT#malformedJsonDoesNotLeakParserDetails` |
-| A04 Insecure Design | Lockout after 5 failures (atomic, race-free); refresh rotation with family revocation on reuse; per-IP, per-login and per-user rate limits; threat model in the design spec | `LoginAttemptService.java`, `RefreshTokenService.java`, `RateLimiterService.java` | `ConcurrencyIT`, `RateLimitIT`, `AuthFlowIT#refreshRotatesTokenAndReuseRevokesWholeFamily` |
+| A04 Insecure Design | Lockout after 5 failures (atomic, race-free); refresh rotation with family revocation on reuse; per-IP, per-login and per-user rate limits; threat model in the design spec | `LoginAttemptService.java`, `RefreshTokenService.java`, `RateLimiterService.java` | `ConcurrencyIT`, `RateLimitIT`, `ClientIpResolverTest#ipv6ClientsShareA64Bucket`, `AuthFlowIT#refreshRotatesTokenAndReuseRevokesWholeFamily` |
 | A05 Security Misconfiguration | No stack traces; actuator only on an unexposed management port; security headers; non-root read-only containers; Pod Security `restricted`; each container gets only its own secrets | `application.yml` (each service), `Dockerfile`, `docker-compose.yml`, `charts/guardgate/` | `ManagementPortIT`, `AuthFlowIT#responsesCarrySecurityHeaders`, `helm-policy.test.sh`, `compose-secrets.test.sh` |
-| A06 Vulnerable and Outdated Components | Trivy on dependencies and on the exact published digest; Dependabot; Maven enforcer dependency convergence; time-boxed risk acceptance with a guard | `ci.yml`, `.github/dependabot.yml`, `.trivyignore.yaml`, `check-risk-acceptance.sh` | `workflow-policy.test.sh` |
-| A07 Identification and Authentication Failures | Same error and same BCrypt work for unknown accounts; NIST-style password policy; lockout; revocation of access and refresh tokens on logout; `alg=none` and forged tokens rejected | `AuthService.java`, `PasswordPolicy.java`, `AccessTokenDenylist.java`, `RevocationCheckingJwtDecoder.java` | `AuthServiceTest#unknownEmailStillPerformsPasswordHashToEqualiseTiming`, `AuthFlowIT#unsignedAlgNoneTokenIsRejected`, `AuthFlowIT#logoutRevokesAccessTokenAndRefreshToken`, `RevocationCheckingJwtDecoderTest`, `GatewayRoutingSecurityIT#forgedTokensAreRejected` |
-| A08 Software and Data Integrity Failures | No automatic linking of OAuth2 accounts to local accounts; actions pinned by SHA; images signed with cosign and SBOM-attested; staging deploys only the verified digest | `OAuth2AccountService.java`, `ci.yml` | `OAuth2AccountServiceTest#refusesToLinkGithubAccountToExistingLocalAccount`, `workflow-policy.test.sh` |
+| A06 Vulnerable and Outdated Components | Trivy on dependencies and on the exact published digest; Dependabot; Maven enforcer dependency convergence; time-boxed risk acceptance with a guard; base images pinned by digest | `ci.yml`, `.github/dependabot.yml`, `.trivyignore.yaml`, `check-risk-acceptance.sh` | `workflow-policy.test.sh`, `check-risk-acceptance.test.sh`, `dockerfile-policy.test.sh` |
+| A07 Identification and Authentication Failures | Same error and same BCrypt work for unknown accounts; NIST-style password policy; lockout; revocation of access and refresh tokens on logout; `alg=none` and forged tokens rejected | `AuthService.java`, `PasswordPolicy.java`, `AccessTokenDenylist.java`, `RevocationCheckingJwtDecoder.java` | `AuthServiceTest#unknownEmailStillPerformsPasswordHashToEqualiseTiming`, `AuthFlowIT#unsignedAlgNoneTokenIsRejected`, `GatewayRoutingSecurityIT#unsignedAlgNoneTokenIsRejected`, `AuthFlowIT#logoutRevokesAccessTokenAndRefreshToken`, `RevocationCheckingJwtDecoderTest`, `GatewayRoutingSecurityIT#forgedTokensAreRejected` |
+| A08 Software and Data Integrity Failures | No automatic linking of OAuth2 accounts to local accounts; actions pinned by SHA; Maven distribution verified by SHA-256; images signed with cosign and SBOM-attested in a job without third-party code; staging deploys only the verified digest | `OAuth2AccountService.java`, `ci.yml` | `OAuth2AccountServiceTest#refusesToLinkGithubAccountToExistingLocalAccount`, `workflow-policy.test.sh` |
 | A09 Security Logging and Monitoring Failures | Audit log for every security event; metrics for failed logins, lockouts, refresh reuse and blocked requests without personal data; unit-tested alert rules | `AuditService.java`, `AuthMetrics.java`, `BlockedRequestMetrics.java`, `guardgate.rules.yml` | `AuthMetricsIT#noPersonalDataInLabels`, `BlockedRequestMetricsIT`, `monitoring-config.test.sh` |
-| A10 Server-Side Request Forgery | The gateway only routes to fixed URIs from configuration; JWKS and GitHub API URLs are fixed; unknown routes return 404; egress to the internet denied by NetworkPolicy | `gateway/src/main/resources/application.yml`, `networkpolicy.yaml` | `GatewayRoutingSecurityIT#unknownRouteReturns404Problem`, `k8s-netpol.test.sh` |
+| A10 Server-Side Request Forgery | The gateway only routes to fixed URIs from configuration; JWKS and GitHub API URLs are fixed; values from `X-Forwarded-For` are never resolved through DNS; unknown routes return 404; egress to the internet denied by NetworkPolicy | `gateway/src/main/resources/application.yml`, `networkpolicy.yaml` | `GatewayRoutingSecurityIT#unknownRouteReturns404Problem`, `ClientIpResolverTest#hostnameInForwardedForIsNeverResolved`, `k8s-netpol.test.sh` |
 
 ## Known limitations
 
@@ -386,26 +391,21 @@ This is a portfolio project. These are known and deliberate:
   `emptyDir`. Production should use managed Postgres and Redis and an external secrets manager (External Secrets or
   Sealed Secrets) instead of `create-secrets.sh`.
 - **No Alertmanager:** alerts are visible in Prometheus and Grafana but are not sent anywhere.
-- **Probe traffic in HTTP metrics:** `/readyz` answers 503 while a pod starts, and those responses are counted in
-  `http_server_requests`. A short startup cannot trigger `GuardGateHigh5xxRatio` (it needs 5 minutes above 5%), but
-  probes could be excluded from the metric.
 - **Client IP on local k3d:** the k3d load balancer rewrites the source address, so all local clients share one rate
   limit bucket. A production ingress would need `externalTrafficPolicy: Local` or the PROXY protocol.
 - **Local Kubernetes is plain HTTP:** the chart supports a TLS Secret (`ingress.tlsSecretName`) but k3d runs without
   one.
-- **Smaller items found in reviews and not fixed yet:** the gateway has no integration test of its own for an
-  `alg=none` token (auth-service does); the bootstrap admin password is not checked against the 72-byte limit; IPv6
-  clients are bucketed per /128 instead of per /64; base images are pinned by tag, not digest, and the Maven wrapper
-  has no checksum; `.dockerignore` globs only match at the root and `verify-image.sh` does not look for `.jks`; the
-  risk-acceptance guard skips XML and passes when its glob matches nothing; `trivy-action` runs in a job that can
-  publish; teardown steps can report spurious errors; a ZAP exit code of 1 counts as a pass (the report is still gated).
+- **Fixed in the hardening phase:** the items found in earlier reviews (IPv6 buckets, the bootstrap password byte
+  limit, probe traffic in metrics, base images and the Maven distribution pinned, nested secrets in the Docker
+  context, the risk-acceptance guard, scanner and signing permissions, the ZAP exit code) are closed, each
+  with a test. See `docs/superpowers/plans/2026-11-29-phase8-hardening.md`.
 
 ## Design documents
 
 Decisions were written, discussed and approved before any code, one phase at a time:
 
-- Design spec with decisions D1–D27, threat model and diagrams: [`docs/superpowers/specs/2026-11-27-guardgate-design.md`](docs/superpowers/specs/2026-11-27-guardgate-design.md)
+- Design spec with decisions D1–D29, threat model and diagrams: [`docs/superpowers/specs/2026-11-27-guardgate-design.md`](docs/superpowers/specs/2026-11-27-guardgate-design.md)
 - Implementation plans, one per phase, in [`docs/superpowers/plans/`](docs/superpowers/plans/): bootstrap, auth-service,
-  gateway, Docker and CI/CD, Helm and Kubernetes, monitoring, documentation.
+  gateway, Docker and CI/CD, Helm and Kubernetes, monitoring, documentation, hardening.
 
 Security reports: see [SECURITY.md](SECURITY.md).

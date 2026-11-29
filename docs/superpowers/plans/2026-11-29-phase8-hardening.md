@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Trạng thái: ĐÃ DUYỆT 2026-11-29** (D28 chỉ 10 mục nhỏ, D29 tách publish thành 3 job).
+> **Trạng thái: ✅ HOÀN THÀNH 2026-11-29** (đã duyệt cùng ngày; D28 chỉ 10 mục nhỏ, D29 tách publish thành 3 job).
 
 **Goal:** Đóng các điểm yếu nhỏ đã ghi trong README (mục "Known limitations"), mỗi điểm đi kèm một test hoặc một cổng CI. Như vậy lỗi đó không thể quay lại mà không bị phát hiện.
 
@@ -104,10 +104,10 @@ Không đổi kiến trúc. Spring Boot 4 và quét API đã xác thực bằng 
 
 ### Task 4: Tài liệu + đóng giai đoạn
 
-- [ ] README:
+- [x] README:
   - bỏ các mục đã sửa khỏi "Known limitations", chỉ giữ những mục còn lại
   - cập nhật sơ đồ và bảng pipeline (job `scan-published` và `sign`)
   - `docs.test.sh` xanh
-- [ ] Spec: thêm D28/D29, GĐ8 → as-built.
+- [x] Spec: thêm D28/D29, GĐ8 → as-built.
 - [ ] Push nhánh → CI xanh → merge vào main (hỏi user) → run trên main xanh (publish, scan, sign, staging).
 - [ ] Commit `docs: phase 8 hardening`

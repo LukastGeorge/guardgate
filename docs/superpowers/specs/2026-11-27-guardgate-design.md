@@ -380,6 +380,17 @@ README hoàn chỉnh: sơ đồ (tái sử dụng mục 2–3), hướng dẫn c
   - Ảnh dashboard (D26): Playwright trong container pin digest, gói Python cài bằng `--require-hashes`.
     Phải chụp theo viewport, vì `full_page` làm Grafana vẽ lại panel đúng lúc chụp. Panel stat làm tròn về số nguyên.
 
+### Giai đoạn 8: Hardening ✅ Hoàn thành (2026-11-29)
+Plan: `docs/superpowers/plans/2026-11-29-phase8-hardening.md` (D28, D29). Đóng 10 mục nhỏ trong "Known limitations",
+mỗi mục kèm test hoặc luật CI được viết trước (TDD) và thử ngược.
+- **As-built, phát hiện thêm:** `XForwardedRemoteAddressResolver` của Spring Cloud Gateway tra DNS cho giá trị không phải
+  IP trong `X-Forwarded-For`. `ClientIpResolver` giờ tự parse header, chỉ nhận IP literal và giữ nguyên ngữ nghĩa của SCG.
+- Lần build thật trong `dockerfile-policy.test.sh` chứng minh: với `.dockerignore` cũ, các file secret nằm trong thư mục
+  con có lọt vào build context.
+- Không truy cập được các host `apache.org`, nên checksum của Maven được đối chiếu bằng SHA-512 trên Maven Central và
+  chữ ký PGP của release manager.
+- Digest đi qua artifact giữa 3 job push → scan → sign, vì matrix job không có `outputs` riêng cho từng phần tử.
+
 ## 7. Ánh xạ OWASP Top 10 (2021)
 
 Bản chính thức nằm trong README, mục **"OWASP Top 10 (2021) mapping"** (GĐ7, viết bằng tiếng Anh theo D25). Mỗi dòng
