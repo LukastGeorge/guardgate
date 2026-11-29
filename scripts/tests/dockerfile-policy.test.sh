@@ -23,6 +23,11 @@ grep -qE '^distributionSha256Sum=[0-9a-f]{64}$' "$props" \
   && ok "maven wrapper verifies the distribution checksum" \
   || fail "$props has no distributionSha256Sum"
 
+# Build trong image dùng mvn của image (đã xác minh qua digest). mvnw trong image không có unzip sẽ tải bản .tar.gz,
+# không khớp checksum của bản .zip (lỗi thật ở CI GĐ8) -> cấm gọi mvnw trong Dockerfile.
+if grep -qE '^RUN .*mvnw' Dockerfile; then fail "Dockerfile runs mvnw (checksum is for the .zip; the image has no unzip)"
+else ok "Dockerfile builds with the image's own, digest-verified Maven"; fi
+
 # ---- 3. .dockerignore ở mọi cấp thư mục ----
 for pattern in '**/.env' '**/.env.*' '**/*.pem' '**/*.key' '**/*.p12' '**/*.jks' '**/*.keystore' '**/id_rsa*'; do
   grep -qxF -- "$pattern" .dockerignore || fail ".dockerignore is missing $pattern"

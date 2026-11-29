@@ -10,21 +10,21 @@
 ARG RUNTIME_IMAGE=eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
 
 # ---------- 1. Build ----------
-# JDK để build; Maven thực sự dùng là bản của mvnw (đã kiểm tra SHA-256 trong .mvn/wrapper)
+# JDK + Maven để build. Dùng `mvn` của chính image này (đã xác minh qua digest), KHÔNG dùng mvnw: image không có
+# unzip nên mvnw tự chuyển sang tải bản .tar.gz, không khớp distributionSha256Sum (tính cho bản .zip) -> build fail.
 FROM maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS build
 ARG MODULE
 WORKDIR /workspace
 
 # Copy POM trước, tải dependency vào một layer riêng: đổi code không phải tải lại dependency
-COPY .mvn/ .mvn/
-COPY mvnw pom.xml ./
+COPY pom.xml ./
 COPY auth-service/pom.xml auth-service/
 COPY gateway/pom.xml gateway/
 COPY demo-service/pom.xml demo-service/
-RUN --mount=type=cache,target=/root/.m2 sh mvnw -B -q -pl "${MODULE}" -am dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2 mvn -B -q -pl "${MODULE}" -am dependency:go-offline
 
 COPY ${MODULE}/src ${MODULE}/src
-RUN --mount=type=cache,target=/root/.m2 sh mvnw -B -q -pl "${MODULE}" -am package -DskipTests \
+RUN --mount=type=cache,target=/root/.m2 mvn -B -q -pl "${MODULE}" -am package -DskipTests \
  && cp "${MODULE}/target/${MODULE}-"*.jar /workspace/app.jar
 
 # ---------- 2. Tách layered jar ----------
