@@ -38,7 +38,8 @@ public class IpRateLimitWebFilter implements WebFilter, Ordered {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
-        String ip = clientIpResolver.resolve(exchange);
+        // IPv6 gom theo /64 (GĐ8): đổi 64 bit cuối không tạo được bucket mới
+        String ip = clientIpResolver.rateLimitKey(exchange);
         return AUTH_ENDPOINTS.matches(exchange)
                 .flatMap(match -> match.isMatch()
                         ? rateLimiter.consume(RateLimitPolicy.AUTH_IP, ip)

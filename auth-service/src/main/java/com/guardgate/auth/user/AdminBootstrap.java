@@ -44,6 +44,11 @@ public class AdminBootstrap implements ApplicationRunner {
             throw new IllegalStateException("BOOTSTRAP_ADMIN_PASSWORD must be %d-%d characters"
                     .formatted(PasswordPolicy.MIN_LENGTH, PasswordPolicy.MAX_LENGTH));
         }
+        // BCrypt bỏ qua mọi byte sau byte thứ 72: cùng giới hạn với API đăng ký (@MaxUtf8Bytes)
+        if (!new MaxUtf8BytesValidator(PasswordPolicy.MAX_BYTES).isValid(properties.password(), null)) {
+            throw new IllegalStateException("BOOTSTRAP_ADMIN_PASSWORD must be at most %d UTF-8 bytes"
+                    .formatted(PasswordPolicy.MAX_BYTES));
+        }
         users.save(User.local(email, passwordEncoder.encode(properties.password()), Role.ADMIN));
         log.info("Bootstrap admin account created");
     }

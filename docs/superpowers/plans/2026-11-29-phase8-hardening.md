@@ -48,8 +48,12 @@ Không đổi kiến trúc. Spring Boot 4 và quét API đã xác thực bằng 
   - `AdminBootstrapTest#rejectsPasswordOver72Utf8Bytes`
   - `ManagementPortIT#probesAreNotCountedInHttpMetrics` ở cả 3 service: sau khi gọi `/readyz`, scrape không có `uri="/readyz"`, nhưng có `uri` của một API đã gọi
 
-- [ ] Step 1: viết các test trên → chạy, FAIL (riêng test `alg=none` của gateway có thể pass ngay vì Nimbus đã chặn; khi đó ghi nhận là test hồi quy).
-- [ ] Step 2: cài đặt → `./mvnw verify` xanh.
+- [x] Step 1: viết các test trên → chạy, FAIL (riêng test `alg=none` của gateway có thể pass ngay vì Nimbus đã chặn; khi đó ghi nhận là test hồi quy).
+- [x] Step 2: cài đặt → `./mvnw verify` xanh.
+  - *as-built (phát hiện thêm):* `XForwardedRemoteAddressResolver` của Spring Cloud Gateway tạo
+    `new InetSocketAddress(host, port)` nên **tra DNS** cho giá trị không phải IP trong X-Forwarded-For. Test
+    `hostnameInForwardedForIsNeverResolved` bắt được. `ClientIpResolver` giờ tự parse header (giữ nguyên ngữ nghĩa
+    của SCG, có test) và chỉ chấp nhận IP literal, không bao giờ tra DNS.
 - [ ] Step 3: Commit `fix: IPv6 /64 rate-limit buckets, bootstrap password byte limit, probes out of HTTP metrics`
 
 ### Task 2: Chuỗi cung ứng của image

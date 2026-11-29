@@ -72,6 +72,18 @@ class ManagementPortIT extends AbstractGatewayIT {
         }
     }
 
+    /** GĐ8: probe (mỗi vài giây) không được làm lệch đếm request và tỉ lệ 5xx (readyz trả 503 lúc khởi động). */
+    @Test
+    void probesAreNotCountedInHttpMetrics() throws Exception {
+        get(port, "/readyz");
+        get(port, "/livez");
+        get(port, "/api/users/me");
+
+        String scrape = get(managementPort, "/actuator/prometheus").body();
+        assertThat(scrape).doesNotContain("uri=\"/readyz\"").doesNotContain("uri=\"/livez\"");
+        assertThat(scrape).containsPattern("http_server_requests_seconds_count\\{[^}]*uri=\"[^\"]+\"");
+    }
+
     private static HttpResponse<String> get(int port, String path) throws Exception {
         return HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
