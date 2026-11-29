@@ -132,6 +132,21 @@ class GatewayRoutingSecurityIT extends AbstractGatewayIT {
     }
 
     @Test
+    void unsignedAlgNoneTokenIsRejected() {
+        // GĐ8: lấy payload HỢP LỆ (đúng iss/aud/exp/jti, role ADMIN) rồi bỏ chữ ký và khai báo alg=none
+        String valid = JWT.token("admin-1", List.of("ADMIN"));
+        String payload = valid.split("\\.")[1];
+        String header = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("{\"alg\":\"none\",\"typ\":\"JWT\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        for (String unsigned : List.of(header + "." + payload + ".", header + "." + payload)) {
+            client.get().uri("/api/admin/audit-logs").header(HttpHeaders.AUTHORIZATION, bearer(unsigned)).exchange()
+                    .expectStatus().isUnauthorized();
+        }
+        DOWNSTREAM.verify(0, getRequestedFor(urlEqualTo("/api/admin/audit-logs")));
+    }
+
+    @Test
     void forgedTokensAreRejected() {
         List<String> forged = List.of(
                 JWT.hs256TokenSignedWithPublicKey(),

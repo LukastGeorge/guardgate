@@ -24,7 +24,7 @@ docker image inspect -f '{{json .Config.Healthcheck.Test}}' "$IMAGE" | grep -q '
 
 # 3. Không có secret, source hay công cụ build trong image
 leaked=$(docker run --rm --entrypoint sh "$IMAGE" -c \
-  'find /app \( -name ".env" -o -name ".env.*" -o -name "*.pem" -o -name "*.key" -o -name "*.p12" \
+  'find /app \( -name ".env" -o -name ".env.*" -o -name "*.pem" -o -name "*.key" -o -name "*.p12" -o -name "*.jks" -o -name "*.keystore" -o -name "id_rsa*" \
      -o -name "*.java" -o -name "pom.xml" -o -name "mvnw" \) 2>/dev/null | head -5')
 [[ -z "$leaked" ]] || fail "forbidden files in /app: $leaked"
 if docker run --rm --entrypoint sh "$IMAGE" -c 'command -v mvn || command -v javac' >/dev/null 2>&1; then

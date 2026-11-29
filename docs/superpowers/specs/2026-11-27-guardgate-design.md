@@ -165,6 +165,8 @@ Trạng thái: ✅ đã chốt (D5–D13 duyệt 2026-11-27; D14, D15, D18, D16,
 | D25 | README và SECURITY.md viết bằng **tiếng Anh**; spec, plan và comment trong code giữ tiếng Việt | Người đọc README là nhà tuyển dụng/reviewer quốc tế; tài liệu thiết kế nội bộ không đổi | ✅ |
 | D26 | Ảnh dashboard chụp bằng **Playwright trong container pin digest** (`scripts/docs/screenshot-grafana.sh`) | Tái tạo được bất cứ lúc nào; không cài Grafana image renderer vào stack | ✅ |
 | D27 | Các minor đã hoãn **chỉ ghi vào mục "Known limitations"** của README, không sửa trong GĐ7 | GĐ7 chỉ làm tài liệu; sửa ở một giai đoạn hardening riêng nếu cần | ✅ |
+| D28 | GĐ8 hardening chỉ xử lý 10 mục nhỏ trong "Known limitations"; Spring Boot 4 và zap-api-scan để giai đoạn riêng | Rủi ro thấp, mỗi mục có test hoặc luật CI riêng; nâng cấp lớn cần spec riêng | ✅ |
+| D29 | Tách job publish thành `publish` (packages:write, chỉ build + push) → `scan-published` (packages:read, Trivy + SBOM) → `sign` (id-token + packages:write, chỉ cosign); digest truyền qua `outputs` | Công cụ quét của bên thứ ba không bao giờ chạy cùng job có token push hoặc ký | ✅ |
 
 ## 5. Yêu cầu chung (áp dụng mọi giai đoạn)
 
@@ -377,6 +379,17 @@ README hoàn chỉnh: sơ đồ (tái sử dụng mục 2–3), hướng dẫn c
   - Phần "Quick start" được chạy lại từ đầu trên compose (project riêng, `.env` tạm) và trên một cluster k3d mới.
   - Ảnh dashboard (D26): Playwright trong container pin digest, gói Python cài bằng `--require-hashes`.
     Phải chụp theo viewport, vì `full_page` làm Grafana vẽ lại panel đúng lúc chụp. Panel stat làm tròn về số nguyên.
+
+### Giai đoạn 8: Hardening ✅ Hoàn thành (2026-11-29)
+Plan: `docs/superpowers/plans/2026-11-29-phase8-hardening.md` (D28, D29). Đóng 10 mục nhỏ trong "Known limitations",
+mỗi mục kèm test hoặc luật CI được viết trước (TDD) và thử ngược.
+- **As-built, phát hiện thêm:** `XForwardedRemoteAddressResolver` của Spring Cloud Gateway tra DNS cho giá trị không phải
+  IP trong `X-Forwarded-For`. `ClientIpResolver` giờ tự parse header, chỉ nhận IP literal và giữ nguyên ngữ nghĩa của SCG.
+- Lần build thật trong `dockerfile-policy.test.sh` chứng minh: với `.dockerignore` cũ, các file secret nằm trong thư mục
+  con có lọt vào build context.
+- Không truy cập được các host `apache.org`, nên checksum của Maven được đối chiếu bằng SHA-512 trên Maven Central và
+  chữ ký PGP của release manager.
+- Digest đi qua artifact giữa 3 job push → scan → sign, vì matrix job không có `outputs` riêng cho từng phần tử.
 
 ## 7. Ánh xạ OWASP Top 10 (2021)
 

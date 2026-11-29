@@ -1,12 +1,15 @@
 # Chỉ gửi vào build context những gì Dockerfile cần. Đặc biệt KHÔNG BAO GIỜ gửi secret.
 .git
 .github
-.env
-.env.*
-*.pem
-*.key
-*.p12
-*.jks
+# Secret: dạng **/ để khớp ở MỌI cấp thư mục (pattern không có **/ chỉ khớp ở gốc build context)
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.jks
+**/*.keystore
+**/id_rsa*
 **/target
 .superpowers
 .idea
