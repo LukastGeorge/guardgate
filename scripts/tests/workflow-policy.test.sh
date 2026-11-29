@@ -62,6 +62,9 @@ check "deploy pins every app by the verified digest" 'grep -q "GG_IMAGE_DIGESTS"
 check "staging runs the runtime network policy test" 'grep -q "scripts/tests/k8s-netpol.test.sh" <<<"$staging"'
 check "staging tears the cluster down" 'grep -q "scripts/k8s/down.sh" <<<"$staging"'
 
+# ---- GĐ8: chuỗi cung ứng của image ----
+check "pin-check enforces digest-pinned base images and recursive dockerignore" 'grep -q "scripts/tests/dockerfile-policy.test.sh" <<<"$(job pin-check)"'
+
 # ---- GĐ7: tài liệu khớp với code ----
 check "pin-check keeps README/SECURITY.md consistent with the code" 'grep -q "scripts/tests/docs.test.sh" <<<"$(job pin-check)"'
 

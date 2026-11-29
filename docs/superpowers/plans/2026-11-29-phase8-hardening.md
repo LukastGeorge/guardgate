@@ -59,8 +59,11 @@ Không đổi kiến trúc. Spring Boot 4 và quét API đã xác thực bằng 
 ### Task 2: Chuỗi cung ứng của image
 
 **Files:**
-- Modify: `Dockerfile` (`maven:3.9.11-eclipse-temurin-21@sha256:<index>`, `eclipse-temurin:21-jre-alpine@sha256:<index>`)
-- Modify: `.mvn/wrapper/maven-wrapper.properties` (`distributionSha256Sum`, đối chiếu với file `.sha512`/`.sha256` trên Maven Central)
+- Modify: `Dockerfile` (`maven:3.9-eclipse-temurin-21@sha256:<index>`, `eclipse-temurin:21-jre-alpine@sha256:<index>`)
+  - *as-built:* `maven:3.9.11-…` đã một năm không được build lại, nên giữ tag `3.9-…` (JDK mới) và ghim digest. Maven thật sự dùng là bản của `mvnw`.
+- Modify: `.mvn/wrapper/maven-wrapper.properties` (`distributionSha256Sum`)
+  - *as-built:* không tới được các host `apache.org`, nên đối chiếu bằng SHA-512 của Maven Central cộng chữ ký PGP của release manager (khoá lấy từ keys.openpgp.org)
+  - thử ngược: checksum sai thì wrapper từ chối
 - Modify: `.dockerignore` (các pattern secret viết dạng `**/…` để khớp mọi cấp thư mục: `**/.env`, `**/*.pem`, `**/*.key`, `**/*.p12`, `**/*.jks`, `**/*.keystore`, `**/id_rsa*`)
 - Modify: `scripts/verify-image.sh` (tìm thêm `*.jks`, `*.keystore`, `id_rsa*`)
 - Create: `scripts/tests/dockerfile-policy.test.sh`:
@@ -69,8 +72,8 @@ Không đổi kiến trúc. Spring Boot 4 và quét API đã xác thực bằng 
   - mọi pattern secret trong `.dockerignore` có dạng `**/`
   - **chứng minh bằng build thật**: một file `nested/dir/leak.jks` giả nằm trong build context tạm sẽ không lọt vào context (dùng `docker build` với một Dockerfile thử chạy `find`)
 
-- [ ] Step 1: viết `dockerfile-policy.test.sh` → FAIL. Thêm vào job `pin-check`; thêm luật tương ứng vào `workflow-policy.test.sh`.
-- [ ] Step 2: sửa các file → test xanh. `docker build` cả 3 image + `verify-image.sh` xanh. `./mvnw -v` vẫn chạy (checksum đúng).
+- [x] Step 1: viết `dockerfile-policy.test.sh` → FAIL. Thêm vào job `pin-check`; thêm luật tương ứng vào `workflow-policy.test.sh`.
+- [x] Step 2: sửa các file → test xanh. `docker build` cả 3 image + `verify-image.sh` xanh. `./mvnw -v` vẫn chạy (checksum đúng).
 - [ ] Step 3: Commit `build: pin base images by digest, verify the Maven distribution, recursive dockerignore`
 
 ### Task 3: Quyền và độ tin cậy của pipeline
