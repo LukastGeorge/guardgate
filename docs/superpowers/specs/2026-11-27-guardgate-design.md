@@ -165,6 +165,8 @@ Trạng thái: ✅ đã chốt (D5–D13 duyệt 2026-11-27; D14, D15, D18, D16,
 | D25 | README và SECURITY.md viết bằng **tiếng Anh**; spec, plan và comment trong code giữ tiếng Việt | Người đọc README là nhà tuyển dụng/reviewer quốc tế; tài liệu thiết kế nội bộ không đổi | ✅ |
 | D26 | Ảnh dashboard chụp bằng **Playwright trong container pin digest** (`scripts/docs/screenshot-grafana.sh`) | Tái tạo được bất cứ lúc nào; không cài Grafana image renderer vào stack | ✅ |
 | D27 | Các minor đã hoãn **chỉ ghi vào mục "Known limitations"** của README, không sửa trong GĐ7 | GĐ7 chỉ làm tài liệu; sửa ở một giai đoạn hardening riêng nếu cần | ✅ |
+| D28 | GĐ8 hardening chỉ xử lý 10 mục nhỏ trong "Known limitations"; Spring Boot 4 và zap-api-scan để giai đoạn riêng | Rủi ro thấp, mỗi mục có test hoặc luật CI riêng; nâng cấp lớn cần spec riêng | ✅ |
+| D29 | Tách job publish thành `publish` (packages:write, chỉ build + push) → `scan-published` (packages:read, Trivy + SBOM) → `sign` (id-token + packages:write, chỉ cosign); digest truyền qua `outputs` | Công cụ quét của bên thứ ba không bao giờ chạy cùng job có token push hoặc ký | ✅ |
 
 ## 5. Yêu cầu chung (áp dụng mọi giai đoạn)
 
