@@ -13,21 +13,31 @@ job() { awk -v j="  $1:" '$0 == j {on=1; print; next} on && /^  [a-z][a-z-]*:$/ 
 line_of() { grep -nF -- "$2" <<<"$1" | head -1 | cut -d: -f1; }
 
 publish=$(job publish)
+scan=$(job scan-published)
+sign=$(job sign)
 staging=$(job staging-dast)
 trivyfs=$(job trivy-fs)
 
-# #1: image được ký/deploy phải là image đã qua cổng Trivy (exit-code 1) — quét TRƯỚC khi ký
-scan_line=$(grep -nE 'exit-code: "1"' <<<"$publish" | head -1 | cut -d: -f1)
-sign_line=$(line_of "$publish" 'cosign sign')
-check "publish scans the pushed image with a blocking Trivy gate" '[[ -n "$scan_line" ]]'
-check "publish scans BEFORE signing" '[[ -n "$scan_line" && -n "$sign_line" && $scan_line -lt $sign_line ]]'
-check "publish scan uses the risk-acceptance ignore file" 'grep -q "trivyignores: .trivyignore.yaml" <<<"$publish"'
-
-# #1/#7: :latest chỉ được gắn SAU khi ký + attest thành công (không bao giờ trỏ vào image chưa ký)
-latest_line=$(line_of "$publish" '"${IMAGE}:latest"')   # lệnh gắn tag thật, không phải comment
-attest_line=$(line_of "$publish" 'cosign attest')
-check ":latest is not pushed by the initial build" '! grep -A30 "Build and push" <<<"$publish" | grep -q "IMAGE }}:latest"'
+# ---- D29 (GĐ8): push → quét (chỉ đọc) → ký; digest đi qua artifact, không resolve lại theo tag ----
+check "publish only builds and pushes (no scanner, no signing)" '[[ -n "$publish" ]] && ! grep -qiE "trivy|cosign" <<<"$publish"'
+check "publish never sets :latest" '! grep -q ":latest" <<<"$publish"'
+check "publish hands the pushed digest over as an artifact" 'grep -q "upload-artifact" <<<"$publish" && grep -q "digest-" <<<"$publish"'
+check "scan-published has read-only package access" 'grep -q "packages: read" <<<"$scan" && ! grep -qE "packages: write|id-token: write" <<<"$scan"'
+check "scan-published blocks on HIGH/CRITICAL with the risk-acceptance file" 'grep -q -- "--exit-code 1" <<<"$scan" && grep -q "\.trivyignore\.yaml" <<<"$scan"'
+check "scan-published scans the digest from the artifact" 'grep -q "download-artifact" <<<"$scan" && grep -qF "\${IMAGE}@\${DIGEST}" <<<"$scan"'
+check "sign runs only after scan-published" 'grep -qE "needs: .*scan-published" <<<"$sign"'
+check "sign signs the digest from the artifact" 'grep -q "download-artifact" <<<"$sign" && grep -qF "cosign sign --yes \"\${IMAGE}@\${DIGEST}\"" <<<"$sign"'
+latest_line=$(line_of "$sign" '"${IMAGE}:latest"')   # lệnh gắn tag thật, không phải comment
+attest_line=$(line_of "$sign" 'cosign attest')
 check ":latest is tagged after cosign attest" '[[ -n "$latest_line" && -n "$attest_line" && $latest_line -gt $attest_line ]]'
+check "staging deploys only signed images" 'grep -qE "needs: .*sign" <<<"$staging"'
+# Không job nào có quyền push hoặc ký lại chạy công cụ quét của bên thứ ba
+for j in $(grep -oE '^  [a-z][a-z-]*:$' "$WF" | tr -d ' :'); do
+  body=$(job "$j")
+  if grep -qE "packages: write|id-token: write" <<<"$body"; then
+    check "job $j (write/id-token) runs no third-party scanner" '! grep -qE "trivy-action|TRIVY_IMAGE" <<<"$body"'
+  fi
+done
 
 # #7: run trên main không bị một push sau huỷ giữa chừng lúc đang publish
 check "cancel-in-progress excludes main" 'grep -qE "cancel-in-progress: .*refs/heads/main" "$WF"'
@@ -64,6 +74,8 @@ check "staging tears the cluster down" 'grep -q "scripts/k8s/down.sh" <<<"$stagi
 
 # ---- GĐ8: chuỗi cung ứng của image ----
 check "pin-check enforces digest-pinned base images and recursive dockerignore" 'grep -q "scripts/tests/dockerfile-policy.test.sh" <<<"$(job pin-check)"'
+check "pin-check tests the risk-acceptance guard itself" 'grep -q "scripts/tests/check-risk-acceptance.test.sh" <<<"$(job pin-check)"'
+check "ZAP exit code 1 (FAIL-level alerts) fails the job" 'grep -qF "[ \"\$rc\" -eq 1 ]" <<<"$staging"'
 
 # ---- GĐ7: tài liệu khớp với code ----
 check "pin-check keeps README/SECURITY.md consistent with the code" 'grep -q "scripts/tests/docs.test.sh" <<<"$(job pin-check)"'

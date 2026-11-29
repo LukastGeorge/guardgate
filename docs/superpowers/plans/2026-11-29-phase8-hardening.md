@@ -83,7 +83,8 @@ Không đổi kiến trúc. Spring Boot 4 và quét API đã xác thực bằng 
   - quét thêm `*.xml`, `*.kts`, `*.json` trong `src/main`
   - FAIL nếu không tìm thấy thư mục `*/src/main` nào (chống pass ngầm)
 - Create: `scripts/tests/check-risk-acceptance.test.sh`: thư mục rỗng → FAIL; dùng `SseEmitter` trong một file `.xml` hay `.java` giả → FAIL; repo thật → PASS
-- Modify: `.github/workflows/ci.yml` (D29), tách job `publish` thành 3 job, digest truyền qua `outputs`:
+- Modify: `.github/workflows/ci.yml` (D29), tách job `publish` thành 3 job, digest truyền qua **artifact** `digest-<module>`:
+  - *as-built:* matrix job không có `outputs` riêng cho từng phần tử, nên dùng artifact
   1. `publish` (`packages: write`): chỉ build và push theo tag SHA
   2. `scan-published` (`packages: read`): Trivy chạy bằng image pin digest trên đúng digest đó; tạo SBOM
   3. `sign` (`packages: write`, `id-token: write`): chỉ chạy cosign (sign, attest với SBOM đã tải về), rồi gắn `:latest`
@@ -97,8 +98,8 @@ Không đổi kiến trúc. Spring Boot 4 và quét API đã xác thực bằng 
   - ZAP: `rc -eq 1` dẫn tới fail
   - pin-check chạy `check-risk-acceptance.test.sh` và `dockerfile-policy.test.sh`
 
-- [ ] Step 1: viết các test và luật → FAIL.
-- [ ] Step 2: sửa script và workflow → test + actionlint xanh.
+- [x] Step 1: viết các test và luật → FAIL.
+- [x] Step 2: sửa script và workflow → test + actionlint xanh.
 - [ ] Step 3: Commit `ci: no third-party code with publish rights, stricter risk guard and ZAP gate`
 
 ### Task 4: Tài liệu + đóng giai đoạn

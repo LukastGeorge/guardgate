@@ -1,7 +1,7 @@
 # CI/CD DevSecOps của GuardGate.
 #   build + test → SAST (Semgrep) → secrets (Gitleaks) → dependencies (Trivy fs) → image + Trivy image
 #   + Helm chart gates (lint, kubeconform, policy, trivy config)
-#   → [chỉ main] publish GHCR + SBOM + cosign → staging (k3d + Helm, đúng digest đã verify)
+#   → [chỉ main] push GHCR → quét digest + SBOM (chỉ đọc) → cosign ký (D29) → staging (k3d + Helm, đúng digest đã verify)
 #   → smoke + NetworkPolicy runtime → DAST (OWASP ZAP baseline)
 # Pipeline FAIL khi có lỗ hổng HIGH/CRITICAL. Không bước quét nào được phép "|| true" / continue-on-error.
 #
@@ -156,6 +156,7 @@ jobs:
           bash scripts/tests/compose-secrets.test.sh
           bash scripts/tests/docs.test.sh
           bash scripts/tests/dockerfile-policy.test.sh
+          bash scripts/tests/check-risk-acceptance.test.sh
 
   helm:
     name: Helm chart gates (lint, kubeconform, policy, trivy config)
@@ -237,8 +238,11 @@ jobs:
 
   # ---------------- Chỉ chạy trên main: publish → staging → DAST ----------------
 
+  # D29: push → quét → ký là 3 job riêng. Công cụ quét của bên thứ ba chỉ chạy trong job CHỈ ĐỌC; job có quyền
+  # push hoặc ký chỉ chạy action của Docker và cosign. Digest đi từ job này sang job kia qua artifact (không resolve
+  # lại theo tag), nên thứ được quét, ký và deploy luôn là CÙNG MỘT digest.
   publish:
-    name: Publish ${{ matrix.module }} (GHCR + SBOM + cosign)
+    name: Push ${{ matrix.module }} to GHCR
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: image
     runs-on: ubuntu-latest
@@ -246,7 +250,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-      id-token: write     # cosign keyless: danh tính ký là OIDC token của chính workflow này
     strategy:
       fail-fast: true
       matrix:
@@ -275,51 +278,116 @@ jobs:
             MODULE=${{ matrix.module }}
             PORT=${{ matrix.port }}
             REVISION=${{ github.sha }}
-          # Chỉ tag SHA ở đây; :latest được gắn SAU khi quét + ký + attest thành công
+          # Chỉ tag SHA ở đây; tag "latest" do job sign gắn SAU khi quét + ký + attest thành công
           tags: ${{ env.IMAGE }}:${{ github.sha }}
           push: true
           cache-from: type=gha,scope=${{ matrix.module }}
-      # Image vừa push được build LẠI (base image có thể đã đổi so với job `image`) → phải quét chính
-      # digest này trước khi ký. Không quét thì không ký, không gắn latest, staging không deploy được.
+      - name: Record the pushed digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest from the push"; exit 1; }
+          mkdir -p digest && printf '%s\n' "$DIGEST" > "digest/${{ matrix.module }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.module }}
+          path: digest/${{ matrix.module }}
+
+  scan-published:
+    name: Scan ${{ matrix.module }} (Trivy on the pushed digest + SBOM)
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read      # chỉ đọc: Trivy (bên thứ ba) không bao giờ chạy cùng token push/ký
+    strategy:
+      fail-fast: true
+      matrix:
+        module: [auth-service, gateway, demo-service]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: digest-${{ matrix.module }}
+          path: digest
+      - name: Image and digest
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/guardgate-${{ matrix.module }}" >> "$GITHUB_ENV"
+          d=$(cat "digest/${{ matrix.module }}")
+          [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::invalid digest artifact"; exit 1; }
+          echo "DIGEST=$d" >> "$GITHUB_ENV"
+      # Image vừa push được build LẠI (image nền có thể đã đổi so với job image) → quét chính digest này.
+      # Không qua cổng này thì job sign không chạy: không ký, không gắn latest, staging không deploy được.
       - name: Trivy gate on the exact pushed digest (fail on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          version: ${{ env.TRIVY_VERSION }}
-          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
-          scanners: vuln,secret
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-          trivyignores: .trivyignore.yaml
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: Sign image (keyless, Sigstore)
-        run: cosign sign --yes "${IMAGE}@${{ steps.build.outputs.digest }}"
+        run: |
+          docker run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD -v "$PWD:/src:ro" "$TRIVY_IMAGE" image \
+            --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            --ignorefile /src/.trivyignore.yaml "${IMAGE}@${DIGEST}"
       - name: SBOM (CycloneDX)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          version: ${{ env.TRIVY_VERSION }}
-          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
-          format: cyclonedx
-          output: sbom-${{ matrix.module }}.cdx.json
-      - name: Attest SBOM to the image
-        run: cosign attest --yes --type cyclonedx --predicate "sbom-${{ matrix.module }}.cdx.json" "${IMAGE}@${{ steps.build.outputs.digest }}"
-      - name: Tag :latest (only after scan + sign + attest succeeded)
-        run: docker buildx imagetools create --tag "${IMAGE}:latest" "${IMAGE}@${{ steps.build.outputs.digest }}"
+        run: |
+          mkdir -p sbom && chmod 777 sbom
+          docker run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD -v "$PWD/sbom:/out" "$TRIVY_IMAGE" image \
+            --format cyclonedx --output "/out/sbom-${{ matrix.module }}.cdx.json" "${IMAGE}@${DIGEST}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-${{ matrix.module }}
-          path: sbom-${{ matrix.module }}.cdx.json
+          path: sbom/sbom-${{ matrix.module }}.cdx.json
+
+  sign:
+    name: Sign ${{ matrix.module }} (cosign keyless + SBOM attestation)
+    needs: scan-published
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write     # cosign keyless: danh tính ký là OIDC token của chính workflow này
+    strategy:
+      fail-fast: true
+      matrix:
+        module: [auth-service, gateway, demo-service]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: digest-${{ matrix.module }}
+          path: digest
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom-${{ matrix.module }}
+          path: sbom
+      - name: Image and digest
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/guardgate-${{ matrix.module }}" >> "$GITHUB_ENV"
+          d=$(cat "digest/${{ matrix.module }}")
+          [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::invalid digest artifact"; exit 1; }
+          echo "DIGEST=$d" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign image (keyless, Sigstore)
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+      - name: Attest SBOM to the image
+        run: cosign attest --yes --type cyclonedx --predicate "sbom/sbom-${{ matrix.module }}.cdx.json" "${IMAGE}@${DIGEST}"
+      - name: Tag latest (only after scan + sign + attest succeeded)
+        run: docker buildx imagetools create --tag "${IMAGE}:latest" "${IMAGE}@${DIGEST}"
 
   staging-dast:
     name: Staging (k3d + Helm) + smoke + netpol + OWASP ZAP baseline
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: publish
+    needs: sign
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -418,7 +486,9 @@ jobs:
           docker run --rm --network host --add-host guardgate.localhost:127.0.0.1 -v "$PWD/zap:/zap/wrk:rw" "$ZAP_IMAGE" \
             zap-baseline.py -t "$BASE_URL" -c rules.tsv -J zap-report.json -r zap-report.html -I || rc=$?
           echo "zap-baseline exit code: $rc"
-          # -I: không fail vì WARN; exit 3 = ZAP tự lỗi → FAIL. Quyết định cuối do zap-gate.sh (đọc report).
+          # -I: không fail vì WARN. exit 1 = có cảnh báo mức FAIL theo rules.tsv, exit 3 = ZAP tự lỗi: cả hai đều FAIL
+          # (GĐ8: trước đây exit 1 được coi là pass). zap-gate.sh vẫn chặn thêm mọi alert High trong report.
+          if [ "$rc" -eq 1 ]; then echo "::error::ZAP reported FAIL-level alerts"; exit 1; fi
           if [ "$rc" -eq 3 ]; then echo "::error::ZAP failed to run"; exit 1; fi
       - name: DAST gate (fail on High)
         run: bash scripts/zap-gate.sh zap/zap-report.json
