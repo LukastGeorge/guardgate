@@ -12,7 +12,7 @@ ARG RUNTIME_IMAGE=eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a
 # ---------- 1. Build ----------
 # JDK + Maven để build. Dùng `mvn` của chính image này (đã xác minh qua digest), KHÔNG dùng mvnw: image không có
 # unzip nên mvnw tự chuyển sang tải bản .tar.gz, không khớp distributionSha256Sum (tính cho bản .zip) -> build fail.
-FROM maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS build
+FROM maven:3.10.0-eclipse-temurin-27@sha256:a83dca2f65c72ace081f55a63231adbd6d88741caa4fdc68f7d5c9e450d1070c AS build
 ARG MODULE
 WORKDIR /workspace
 
